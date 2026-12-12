@@ -1538,11 +1538,13 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
   transition: all 0.3s !important;
 }
 
+.card-atividade .card-pontos-tipo[data-recolhido] > div { animation-name: none !important; }
+
 /* Animações dos pontos de tipo */
-.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento) #p1{ animation: estagio-4 5s infinite; }
-.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento) #p2 { animation: estagio-3 5s infinite; }
-.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento) #p3 { animation: estagio-2 5s infinite; }
-.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento) #p4 { animation: estagio-1 5s infinite; }
+.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento) #p1{ animation: estagio-4 5s var(--fase-pontos, 0s) infinite; }
+.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento) #p2 { animation: estagio-3 5s var(--fase-pontos, 0s) infinite; }
+.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento) #p3 { animation: estagio-2 5s var(--fase-pontos, 0s) infinite; }
+.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento) #p4 { animation: estagio-1 5s var(--fase-pontos, 0s) infinite; }
 
 @keyframes estagio-1 {
   0% { background: var(--cor-escura); box-shadow: 0 0 3px var(--cor-escura); }
@@ -7624,10 +7626,11 @@ body { width:100%; max-width:100%; }
 .card-atividade :is(.fundo-evento, .brilho-evento, .fundo-letras) * { transition:none; }
 .lista-atividades-proximas { isolation:isolate; overscroll-behavior:contain; }
 .lista-atividades-proximas { contain:paint; }
-.lista-atividades-proximas .card-fora-da-lista,
-.lista-atividades-proximas .card-fora-da-lista *,
-.lista-atividades-proximas .card-fora-da-lista *::before,
-.lista-atividades-proximas .card-fora-da-lista *::after { animation-play-state:paused !important; }
+.card-atividade[data-fora-da-lista] :is(.tag-tipo, .card-pontos-tipo > div, .blob-itin, .blob-hum, .blob-nat),
+.card-atividade[data-fora-da-lista] :is(.fundo-evento, .brilho-evento, .fundo-letras)::before,
+.card-atividade[data-fora-da-lista] :is(.fundo-evento, .brilho-evento, .fundo-letras)::after {
+  animation-play-state: paused !important;
+}
 
 .card-atividade.integrado > .card-titulo { position:absolute; z-index:9; }
 /* Evita camadas negativas de filtros no compositor móvel. */

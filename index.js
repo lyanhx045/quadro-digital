@@ -110,6 +110,25 @@ function _criarIconeCarregandoHTML() {
 })();
 
 
+// O texto continua em fase sem reconstruir o DOM durante o uso do quadro.
+function criarEscritaTituloLogin(titulo) {
+  const modal = titulo.closest('.modal-overlay');
+  let texto = '';
+  let visivel = modal.classList.contains('aberto');
+  new MutationObserver(() => {
+    if (!modal.classList.contains('aberto')) return;
+    visivel = true;
+    titulo.textContent = texto;
+  }).observe(modal, { attributes: true, attributeFilter: ['class'] });
+  modal.addEventListener('transitionend', e => {
+    if (e.target === modal && e.propertyName === 'opacity') visivel = modal.classList.contains('aberto');
+  });
+  return valor => {
+    texto = valor;
+    if (visivel) titulo.textContent = valor;
+  };
+}
+
 /* Converte uma antiga medida em vh usando --valor-vh definido no :root */
 function _vhFixoEmPx(valorVh) {
   const valorConfigurado = getComputedStyle(document.documentElement)
@@ -1534,7 +1553,14 @@ function periodoJiesc(item){
  const inicio=dataCivilJiesc(item.data),fim=dataCivilJiesc(matches[0][1]);
  return inicio!==null&&fim!==null&&fim>=inicio&&fim-inicio<=13*86400000?{inicio,fim,comando:matches[0][0]}:null;
 }
-function atividadeNoDia(item,data){const p=periodoJiesc(item),dia=dataCivilJiesc(data);return p?dia!==null&&dia>=p.inicio&&dia<=p.fim:item.data===data;}
+function atividadeNoDia(item, data) {
+  if (item.data === data) return true;
+  if (!String(item.descricao_detalhes || '').includes('!')) return false;
+  const periodo = periodoJiesc(item);
+  if (!periodo) return false;
+  const dia = dataCivilJiesc(data);
+  return dia !== null && dia >= periodo.inicio && dia <= periodo.fim;
+}
 function itemVisualJiesc(item){const p=periodoJiesc(item);return p?{...item,descricao_detalhes:item.descricao_detalhes.replace(p.comando,'')}:item;}
 
 function _contarCaracteresUteis(texto, ignorarComandos = false) {
@@ -1843,16 +1869,17 @@ atualizarFavicon();
     el.appendChild(cursor);
 
     const palavras = ['bem-vindo!', 'qual é o código?', 'acesso à sala'];
+    const escrever = criarEscritaTituloLogin(h2);
     let iP = 0, iC = 0, apagando = false;
 
     function tick() {
       const p = palavras[iP];
       if (!apagando) {
-        h2.textContent = p.slice(0, ++iC);
+        escrever(p.slice(0, ++iC));
         if (iC === p.length) { apagando = true; setTimeout(tick, 2200); return; }
         setTimeout(tick, 65);
       } else {
-        h2.textContent = p.slice(0, --iC);
+        escrever(p.slice(0, --iC));
         if (iC === 0) { apagando = false; iP = (iP + 1) % palavras.length; setTimeout(tick, 450); return; }
         setTimeout(tick, 38);
       }
@@ -3121,7 +3148,7 @@ function criarNavbar(barra) {
     const pixels = new Uint32Array(imagem.data.buffer);
     const paleta = criarPaleta(retomar);
     const seno = Float32Array.from({ length: 4096 }, (_, i) => Math.sin(i * 2 * Math.PI / 4096));
-    const sen = a => seno[Math.round(a * (4096 / (2 * Math.PI))) & 4095];
+    const unidade = seno.length / (2 * Math.PI);
     const passo = 200 / lado;
     const inicio = passo / 2 - 100.5;
     let fase = .02;
@@ -3130,18 +3157,27 @@ function criarNavbar(barra) {
     function desenhar(t) {
       const cos = Math.cos(t * .1);
       const sin = Math.sin(t * .1);
+      // Os quatro ângulos são lineares na posição. Calcula o incremento
+      // por coluna uma vez e mantém a mesma tabela e resolução no canvas.
+      const dx = cos * passo, dy = sin * passo;
+      const da = dx * .04 * unidade, db = dy * .03 * unidade;
+      const dc = (dx * .02 + dy * .025) * unidade;
+      const dd = (dx * .05 - dy * .02) * unidade;
       for (let y = 0, p = 0; y < lado; y++) {
-        const dy = inicio + y * passo;
-        let rx = 100 + cos * inicio - sin * dy;
-        let ry = 100 + sin * inicio + cos * dy;
+        const linha = inicio + y * passo;
+        let rx = 100 + cos * inicio - sin * linha;
+        const ry = 100 + sin * inicio + cos * linha;
+        let a = (rx * .04 + t) * unidade;
+        let b = (ry * .03 + t * .7 + Math.PI / 2) * unidade;
+        let c = (rx * .02 + ry * .025 + t * 1.3) * unidade;
+        let d = (rx * .05 - ry * .02 + t * .9 + Math.PI / 2) * unidade;
         for (let x = 0; x < lado; x++, p++) {
-          const n = sen(rx * .04 + t) * sen(ry * .03 + t * .7 + Math.PI / 2) * .5
-                  + sen(rx * .02 + ry * .025 + t * 1.3) * .3
-                  + sen(rx * .05 - ry * .02 + t * .9 + Math.PI / 2) * .2;
+          const n = seno[Math.round(a) & 4095] * seno[Math.round(b) & 4095] * .5
+                  + seno[Math.round(c) & 4095] * .3 + seno[Math.round(d) & 4095] * .2;
           const k = Math.round((rx / 200 + n * .35 - .2) * (1024 / .6));
           pixels[p] = paleta[limitar(k, 0, 1024)];
-          rx += cos * passo;
-          ry += sin * passo;
+          rx += dx;
+          a += da; b += db; c += dc; d += dd;
         }
       }
       ctx.putImageData(imagem, 0, 0);
@@ -6562,6 +6598,7 @@ function iniciarAnimacaoTituloLogin() {
     'coordenador?',
   ];
 
+  const escrever = criarEscritaTituloLogin(h2);
   let indicePalavra = 0;
   let indiceChar = 0;
   let apagando = false;
@@ -6571,7 +6608,7 @@ function iniciarAnimacaoTituloLogin() {
 
     if (!apagando) {
       indiceChar++;
-      h2.textContent = palavra.slice(0, indiceChar);
+      escrever(palavra.slice(0, indiceChar));
 
       if (indiceChar === palavra.length) {
         apagando = true;
@@ -6581,7 +6618,7 @@ function iniciarAnimacaoTituloLogin() {
       setTimeout(digitarTituloLogin, 60);
     } else {
       indiceChar--;
-      h2.textContent = palavra.slice(0, indiceChar);
+      escrever(palavra.slice(0, indiceChar));
 
       if (indiceChar === 0) {
         apagando = false;
@@ -6822,16 +6859,71 @@ function atualizarCacheAtividadesProximas(idVinculado = null) {
     .sort(ordenarAtividadesProximas);
 }
 
+// Os cards compartilham o observador. As transições de entrada e saída
+// continuam intactas, só os efeitos contínuos fora da lista ficam parados.
+const efeitosDosCards = new WeakMap();
+const visibilidadeDosCards = new IntersectionObserver(entradas => {
+  const retomar = [];
+  const medir = [];
+  const agora = document.timeline.currentTime;
+  for (const {target: card, isIntersecting} of entradas) {
+    const estado = efeitosDosCards.get(card);
+    if (!card.isConnected) {
+      visibilidadeDosCards.unobserve(card);
+      continue;
+    }
+    if (isIntersecting) {
+      if (estado.pausa != null) retomar.push([card, agora - estado.pausa]);
+      estado.pausa = null;
+      if (!estado.medido) medir.push(card);
+    } else estado.pausa = agora;
+    card.toggleAttribute('data-fora-da-lista', !isIntersecting);
+  }
+  if (medir.length) atualizarAlturasCardsAtividade(medir);
+  for (const [card, tempo] of retomar) {
+    for (const a of card.getAnimations({subtree:true})) {
+      if (a.playState !== 'running' || !a.animationName || a.effect.getTiming().iterations !== Infinity) continue;
+      if (a.currentTime !== null) a.currentTime += tempo;
+    }
+  }
+}, {rootMargin:'48px', scrollMargin:'48px'});
+
+function observarAnimacoesCard(card) {
+  const pontos = card.querySelector('.card-pontos-tipo');
+  const estado = {pausa: null, inicio: null, medido: false};
+  efeitosDosCards.set(card, estado);
+  // O atraso negativo é compartilhado pelos quatro pontos. Compensa só
+  // o tempo recolhido, sem reiniciar o ciclo a cada abertura.
+  pontos.addEventListener('transitionrun', e => {
+    if (e.target !== pontos || e.propertyName !== 'transform') return;
+    if (estado.inicio == null || !card.classList.contains('aberto')) return;
+    const cor = pontos.firstElementChild.getAnimations().find(a => a.animationName?.startsWith('estagio-'));
+    if (cor?.startTime != null) {
+      pontos.style.setProperty('--fase-pontos', (estado.inicio - cor.startTime) + 'ms');
+    }
+  });
+  pontos.setAttribute('data-recolhido', '');
+  pontos.addEventListener('transitionend', e => {
+    if (e.target === pontos && e.propertyName === 'transform' && !card.classList.contains('aberto')) {
+      pontos.setAttribute('data-recolhido', '');
+    }
+  });
+  visibilidadeDosCards.observe(card);
+  return pontos;
+}
+
 function definirTituloCard(card, texto) {
   const botao = card.querySelector('.card-titulo');
   botao.textContent = texto;
   botao.title = texto;
+  const pontos = observarAnimacoesCard(card);
   const conteudo = card.querySelectorAll('.card-detalhes, .lista-anexos-card');
   const sincronizar = () => {
     const aberto = card.classList.contains('aberto');
     if (botao.getAttribute('aria-expanded') === String(aberto)) return;
     botao.setAttribute('aria-expanded', String(aberto));
     conteudo.forEach(el => { el.inert = !aberto; });
+    if (aberto) pontos.removeAttribute('data-recolhido');
   };
   sincronizar();
   new MutationObserver(sincronizar).observe(card, { attributes: true, attributeFilter: ['class'] });
@@ -6861,9 +6953,15 @@ function _alternarDetalhesCard(card) {
   }
   mostrarTituloExtenso(card);
   const altura = Math.min(detalhes.scrollHeight, _vhFixoEmPx(15));
+  // A etiqueta e os quatro pontos começam originalmente no mesmo instante.
+  const estado = efeitosDosCards.get(card);
+  if (estado && estado.inicio == null) {
+    const etiqueta = card.querySelector('.tag-tipo');
+    estado.inicio = etiqueta?.getAnimations().find(a => a.animationName === 'border-breathing')?.startTime;
+  }
+  if (detalhes.scrollTop) detalhes.scrollTop = 0;
   card.style.setProperty('--detalhes-height', altura + 'px');
   detalhes.style.height = altura + 'px';
-  detalhes.scrollTop = 0;
   card.classList.add('aberto');
 }
 
@@ -6905,7 +7003,6 @@ function criarCardAtividadeProxima(item) {
   definirTituloCard(card, item.descricao_titulo || 'sem título');
   card.querySelector('.card-titulo').addEventListener('click', function () {
     _alternarDetalhesCard(card);
-    atualizarAlturasCardsProximos();
   });
 
   if (temAnexo) {
@@ -6937,26 +7034,7 @@ function renderizarListaAtividadesProximas() {
     lista.innerHTML = criarEstadoVazioHTML('proximas');
     return;
   }
-  guiaSala.priorizar(proximasCasaCache).forEach(item => lista.appendChild(criarCardAtividadeProxima(item)));
-  setTimeout(() => { atualizarAlturasCardsProximos(); verificarScrollAnexosCardsProximos(); }, 30);
-}
-
-function atualizarAlturasCardsProximos() {
-  const lista = document.getElementById('lista-atividades-proximas');
-  if (!lista) return;
-  const maxH = _vhFixoEmPx(15);
-  lista.querySelectorAll('.card-atividade').forEach(card => {
-    const d = card.querySelector('.card-detalhes');
-    if (d) card.style.setProperty('--detalhes-height', `${Math.min(d.scrollHeight, maxH)}px`);
-  });
-}
-
-function verificarScrollAnexosCardsProximos() {
-  const lista = document.getElementById('lista-atividades-proximas');
-  if (!lista) return;
-  lista.querySelectorAll('.lista-anexos-card').forEach(c => {
-    c.classList.toggle('estado-scroll-horizontal', c.scrollWidth > c.clientWidth);
-  });
+  lista.append(...guiaSala.priorizar(proximasCasaCache).map(criarCardAtividadeProxima));
 }
 
 
@@ -7264,8 +7342,11 @@ function navegarEntreMesesSemAnimacao(dir) {
 }
 
 // ── Painel do dia ────────────────────────────────────────
-function _escolherLocalInicial(dataStr) {
-  const itensDia = todosDados.filter(item => atividadeNoDia(item,dataStr));
+function atividadesDaData(dataStr) {
+  return todosDados.filter(item => atividadeNoDia(item, dataStr));
+}
+
+function _escolherLocalInicial(itensDia) {
   const eventoLocal=itensDia.find(item=>normalizarTexto(item.tipo)==='evento');
   if(eventoLocal)return normalizarTexto(eventoLocal.local);
   const temProvaSala = itensDia.some(item => ['evento','prova'].includes(normalizarTexto(item.tipo)) && normalizarTexto(item.local) === 'sala');
@@ -7288,7 +7369,9 @@ function abrirPainelDia(dia, mes, dataStr) {
   abaTarefas.inert = false;
   abaTarefas.classList.remove('oculto');
   overlayFundo.classList.add('visivel');
-  alternarFiltroLocal(_escolherLocalInicial(dataStr));
+  const itensDia = atividadesDaData(dataStr);
+  alternarFiltroLocal(_escolherLocalInicial(itensDia), false);
+  renderizarListaAtividadesDia(itensDia);
   if (document.activeElement?.closest('.grade-dias-mes')) btnFecharAba.focus({preventScroll:true});
 }
 
@@ -7309,18 +7392,15 @@ function alternarFiltroLocal(opcao, render = true) {
   if (render) renderizarListaAtividadesDia();
 }
 
-function renderizarListaAtividadesDia() {
+function renderizarListaAtividadesDia(itensDia = atividadesDaData(dataSelecionadaStr)) {
   containerAtividades.innerHTML = '';
-  const itens = todosDados.filter(item =>
-    normalizarTexto(item.local) === normalizarTexto(opcaoSelecionadaLocal) &&
-    atividadeNoDia(item,dataSelecionadaStr)
-  );
+  const local = normalizarTexto(opcaoSelecionadaLocal);
+  const itens = itensDia.filter(item => normalizarTexto(item.local) === local);
   if (itens.length === 0) {
     containerAtividades.innerHTML = criarEstadoVazioHTML(falhaAtividades ? 'erro' : 'atividades');
     return;
   }
   guiaSala.priorizar(itens.sort(ordenarAtividadesProximas)).forEach(item => criarCardAtividadeDia(item));
-  setTimeout(() => { atualizarAlturasCardsAtividade(); verificarScrollAnexosCardsDia(); }, 50);
 }
 
 // ── Cards do dia ─────────────────────────────────────────
@@ -7370,7 +7450,6 @@ function criarCardAtividadeDia(item) {
 
   card.querySelector('.card-titulo').addEventListener('click', function () {
     _alternarDetalhesCard(card);
-    atualizarAlturasCardsAtividade();
   });
 
   if (temAnexo) {
@@ -7385,18 +7464,29 @@ function criarCardAtividadeDia(item) {
   containerAtividades.appendChild(card);
 }
 
-function atualizarAlturasCardsAtividade() {
+function atualizarAlturasCardsAtividade(cards = document.querySelectorAll('.card-atividade')) {
   const maxH = _vhFixoEmPx(15);
-  document.querySelectorAll('.card-atividade').forEach(card => {
-    const d = card.querySelector('.card-detalhes');
-    if (d) card.style.setProperty('--detalhes-height', `${Math.min(d.scrollHeight, maxH)}px`);
-  });
-}
-
-function verificarScrollAnexosCardsDia() {
-  document.querySelectorAll('.lista-anexos-card').forEach(c => {
-    c.classList.toggle('estado-scroll-horizontal', c.scrollWidth > c.clientWidth);
-  });
+  // Todas as leituras vêm antes das escritas para não forçar layout por item.
+  const medidas = [];
+  for (const card of cards) {
+    const estado = efeitosDosCards.get(card);
+    if (estado) {
+      // No redimensionamento, os itens fora da tela ficam para a próxima entrada.
+      estado.medido = estado.pausa == null;
+      if (!estado.medido) continue;
+    }
+    const detalhes = card.querySelector('.card-detalhes');
+    if (!detalhes) continue;
+    const anexos = card.querySelector('.lista-anexos-card');
+    const altura = Math.min(detalhes.scrollHeight, maxH) + 'px';
+    medidas.push({card, altura, anexos, rolagem: anexos && anexos.scrollWidth > anexos.clientWidth});
+  }
+  for (const {card, altura, anexos, rolagem} of medidas) {
+    anexos?.classList.toggle('estado-scroll-horizontal', rolagem);
+    if (card.style.getPropertyValue('--detalhes-height') !== altura) {
+      card.style.setProperty('--detalhes-height', altura);
+    }
+  }
 }
 
 let _resizeTimer = null;
@@ -7405,7 +7495,6 @@ const observer = new ResizeObserver(() => {
   _resizeTimer = requestAnimationFrame(() => {
     _resizeTimer = null;
     atualizarAlturasCardsAtividade();
-    verificarScrollAnexosCardsDia();
   });
 });
 observer.observe(document.body);
@@ -8955,7 +9044,7 @@ const guiaSala = (() => {
 // Mantém o mesmo fundo da plataforma nos cards de EVENTO, inclusive nas prévias.
 (() => {
   const atualizar = () => {
-    document.querySelectorAll('.card-atividade').forEach(card => {
+    document.querySelectorAll('.card-atividade.integrado, .card-atividade:has(> .fundo-evento)').forEach(card => {
       const fundo = card.querySelector(':scope > .fundo-evento');
       if (!card.classList.contains('integrado')) {
         if (!fundo || card.dataset.saidaIntegrado) return;
@@ -8990,7 +9079,13 @@ const guiaSala = (() => {
   const vistos=new WeakSet();
   const mascaras=new WeakMap();
   function desenhar(el) {
-    if(!el.closest('.integrado')) {el.classList.remove('evento-recorte');el.querySelector(':scope > .janela-letras')?.remove();return;}
+    if (!el.closest('.integrado')) {
+      if (el.classList.contains('evento-recorte')) {
+        el.classList.remove('evento-recorte');
+        el.querySelector(':scope > .janela-letras')?.remove();
+      }
+      return;
+    }
     const w=el.clientWidth,h=el.clientHeight;if(!w||!h)return;
     const estilo=getComputedStyle(el),dpr=devicePixelRatio||1;
     const chave=[w,h,dpr,el.textContent.trim(),estilo.fontStyle,estilo.fontWeight,estilo.fontSize,estilo.fontFamily,estilo.paddingLeft,estilo.paddingRight].join('|');
@@ -9036,7 +9131,9 @@ const guiaSala = (() => {
     if(e.target.matches('.card-atividade'))e.target.querySelectorAll('.card-titulo').forEach(desenhar);
     else desenhar(e.target);
   }));
-  const atualizar=()=>document.querySelectorAll('.card-atividade .card-titulo').forEach(el=>{
+  // A máscara animada só existe em Integrado. Cards comuns não precisam de
+  // observadores de tamanho e leituras da fonte a cada mudança na lista.
+  const atualizar=()=>document.querySelectorAll('.card-atividade.integrado .card-titulo').forEach(el=>{
     if(vistos.has(el))return;vistos.add(el);resize.observe(el);resize.observe(el.closest('.card-atividade'));
     new MutationObserver(()=>desenhar(el)).observe(el.closest('.card-atividade'),{attributes:true,attributeFilter:['class']});
     new MutationObserver(()=>desenhar(el)).observe(el,{childList:true,characterData:true,subtree:true});

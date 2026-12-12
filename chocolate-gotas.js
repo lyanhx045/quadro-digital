@@ -38,6 +38,7 @@ function prepararGotasChocolate(host) {
     let frameId = null;
     let visible = false;
     let filterHeight = 0;
+    let lastScale = 0;
 
     function fitFilter(floor = 0) {
       const height = Math.max(BOX.bottom, floor) + 80;
@@ -53,7 +54,8 @@ function prepararGotasChocolate(host) {
       const matrix = svg.getScreenCTM();
       const scale = matrix ? Math.hypot(matrix.a, matrix.b) : 0;
       const firstSize = !BOX.right;
-      if (!firstSize && width !== BOX.right) {
+      const widthChanged = width !== BOX.right;
+      if (!firstSize && widthChanged) {
         const ratio = width / BOX.right;
         for (const d of drops) {
           if (d.surface === 'free') continue;
@@ -64,23 +66,41 @@ function prepararGotasChocolate(host) {
       // A borda inferior pode se mover entre a simulação e a pintura do card.
       if (height !== BOX.bottom) {
         for (const d of drops) {
-          if (d.surface.startsWith('bottom')) d.y += height - BOX.bottom;
+          if (!d.surface.startsWith('bottom')) continue;
+          d.y += height - BOX.bottom;
+          // A simulação já desenhou este quadro. Só a coordenada vertical
+          // das gotas presas à borda inferior acompanha a nova altura.
+          if (!widthChanged) {
+            d.bead.cy.baseVal.value = d.y;
+            if (d.neckVisible) d.neck.cy.baseVal.value = height + Math.max(0, d.y - height) * 0.4;
+          }
         }
       }
-      BOX.right = width;
-      BOX.bottom = height;
-      BOX.corner = Math.min(radius, width / 2, height / 2);
-      rect.setAttribute('width', width);
-      rect.setAttribute('height', height);
-      rect.setAttribute('rx', BOX.corner);
-      filter.setAttribute('width', width + 80);
+      const corner = Math.min(radius, width / 2, height / 2);
+      const cornerChanged = BOX.corner !== corner;
+      if (widthChanged) {
+        BOX.right = width;
+        rect.setAttribute('width', width);
+        filter.setAttribute('width', width + 80);
+      }
+      if (height !== BOX.bottom) {
+        BOX.bottom = height;
+        rect.setAttribute('height', height);
+      }
+      if (cornerChanged) {
+        BOX.corner = corner;
+        rect.setAttribute('rx', corner);
+      }
       fitFilter(collisionWorld?.floor);
-      if (scale > 0) edge.setAttribute('stdDeviation', 0.4 / scale);
+      if (scale > 0 && scale !== lastScale) {
+        lastScale = scale;
+        edge.setAttribute('stdDeviation', 0.4 / scale);
+      }
       if (firstSize) {
         seedDrops();
         syncPlayback();
       }
-      draw();
+      if (widthChanged || cornerChanged || !corner) draw();
     }
 
     function ellipse(element, x, y, rx, ry) {
