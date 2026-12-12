@@ -506,6 +506,23 @@ body {
 
 /* Campos de texto */
 
+.mensagem-validacao {
+  margin: 0;
+  font-size: .85rem;
+  line-height: 1.25;
+  text-align: center;
+  color: rgb(var(--cor-letra));
+}
+.mensagem-validacao:empty { display: none; }
+.aba-login:has(.mensagem-validacao:not(:empty)) { height: fit-content; }
+#mensagem-notificacoes:not(:empty) { padding: 0 .75rem .5rem; }
+[role="button"]:focus-visible, .nav-btn:focus-visible, #botao-acao-topo:focus-visible,
+.card-titulo:focus-visible, .editor-cal-btn:focus-visible, .botao-visualizador:focus-visible,
+input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .trilha-fundo {
+  outline: 2px solid rgb(var(--cor-principal-escuro));
+  outline-offset: 2px;
+}
+
 .caixa-t {
   margin-top: 3px;
   display: flex;
@@ -938,6 +955,8 @@ body {
   row-gap: 9.35px;
   column-gap: 4.5px;
 }
+
+.grade-dias-mes > .estado-vazio-xicara { grid-column: 1 / -1; }
 
 .container-painel .painel-calendario li {
   color: rgb(var(--cor-letra));
@@ -1419,6 +1438,13 @@ body {
 }
 
 /* Detalhes do card */
+.texto-detalhes .titulo-completo {
+  display: block;
+  margin-bottom: .4em;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
 .card-detalhes {
   font-size: 0.8rem;
   color: #00000000;

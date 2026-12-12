@@ -49,6 +49,19 @@
   const prefixo=document.createElement('span');prefixo.className='texto-sugestao';
   const resto=document.createElement('span');resto.className='texto-sugestao';
   digitadoSpan.append(antes,caret,depois);visor.append(prefixo,digitadoSpan,resto);
+  // Centraliza nomes curtos. Para nomes longos, acompanha a seleção do campo real.
+  function revelarCursor(){
+   if(!visor.classList.contains('input-focado') || visor.scrollWidth<=visor.clientWidth){
+    visor.scrollLeft=0;
+    return;
+   }
+   const limite=visor.clientWidth-14;
+   const pos=caret.offsetLeft-visor.scrollLeft;
+   if(pos<12)visor.scrollLeft=caret.offsetLeft-12;
+   else if(pos>limite)visor.scrollLeft=caret.offsetLeft-limite;
+  }
+  const tamanho=new ResizeObserver(revelarCursor);
+  tamanho.observe(visor);
   function atualizar(){
    const digitado=input.value,focado=document.activeElement===input,cursor=input.selectionStart??digitado.length;
    const estado=JSON.stringify([digitado,cursor,focado]);
@@ -72,12 +85,14 @@
    if(prefixo.textContent!==inicioSugerido)prefixo.textContent=inicioSugerido;
    const sufixo=digitado&&focado&&sugestao?sugestao.nome.slice(correspondencia.inicio+digitado.trimStart().length):'';
    if(resto.textContent!==sufixo)resto.textContent=sufixo;
+   revelarCursor();
   }
   function completar(){if(sugestao){input.value=sugestao.nome;input.setSelectionRange(input.value.length,input.value.length);}atualizar();}
   const selecionar=()=>{if(document.activeElement===input)atualizar();};
   function fechar(restaurar=true){
    if(fechado)return;fechado=true;
    overlay.classList.remove('aberto');painel.classList.add('saindo');
+   tamanho.disconnect();
    document.removeEventListener('selectionchange',selecionar);
    if(atual?.overlay===overlay)atual=null;
    setTimeout(()=>overlay.remove(),300);

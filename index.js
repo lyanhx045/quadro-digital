@@ -2,6 +2,7 @@
 function criarEstadoVazioHTML(tipo) {
   const mensagens = {
     drive: ['nenhum drive disponível', 'Os drives compartilhados pelos professores aparecerão aqui.'],
+    erro: ['atividades indisponíveis', 'Não foi possível carregar as atividades. Verifique a conexão e tente novamente.'],
     atividades: ['nenhuma atividade', 'Não há atividades para este dia e local.'],
     proximas: ['nenhuma atividade próxima', 'As próximas atividades aparecerão aqui quando estiverem disponíveis.']
   };
@@ -120,21 +121,17 @@ function _vhFixoEmPx(valorVh) {
 
 
 /* Garante tempo mínimo de exibição do ícone antes de executar o callback */
-function _comTempoMinimo(promessa, ms, callback) {
+async function _comTempoMinimo(promessa, ms, callback) {
   if (document.getElementById('guia-sala')) ms = 0;
-  const inicio = Date.now();
-  promessa.then(function() {
-    const decorrido = Date.now() - inicio;
-    const restante  = ms - decorrido;
-    if (restante > 0) {
-      setTimeout(callback, restante);
-    } else {
-      callback();
-    }
-  }).catch(function(e) {
+  const inicio = performance.now();
+  try {
+    await promessa;
+  } catch (e) {
     console.error('Erro durante carregamento:', e);
-    callback();
-  });
+  }
+  const restante = ms - (performance.now() - inicio);
+  if (restante > 0) await new Promise(resolve => setTimeout(resolve, restante));
+  return callback();
 }
 
 
@@ -142,17 +139,56 @@ function _comTempoMinimo(promessa, ms, callback) {
 /* ══════════════════════════════════════════════════════════
    Lógica de login
    ══════════════════════════════════════════════════════════ */
+// Controles personalizados conservam o clique original também pelo teclado.
+function habilitarBotao(el, nome) {
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  if (nome) el.setAttribute('aria-label', nome);
+  el.addEventListener('keydown', e => {
+    if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    if (!e.repeat) el.click();
+  });
+}
+
+function acompanharPainel(painel, classe = 'aberto') {
+  const sincronizar = () => { painel.inert = !painel.classList.contains(classe); };
+  sincronizar();
+  new MutationObserver(sincronizar).observe(painel, { attributes: true, attributeFilter: ['class'] });
+}
+
+for (const id of ['modal-login-sala', 'modal-login']) {
+  const painel = document.getElementById(id);
+  acompanharPainel(painel);
+  const mensagem = document.createElement('p');
+  mensagem.id = id === 'modal-login-sala' ? 'mensagem-sala' : 'mensagem-login';
+  mensagem.className = 'mensagem-validacao';
+  mensagem.setAttribute('role', 'alert');
+  painel.querySelector('.caixa-t').append(mensagem);
+  painel.addEventListener('keydown', e => {
+    if (e.key !== 'Tab') return;
+    const campos = [...painel.querySelectorAll('input:not(:disabled), button:not(:disabled)')]
+      .filter(el => el.tabIndex >= 0 && el.getClientRects().length);
+    if (!campos.length) return;
+    const primeiro = campos[0], ultimo = campos[campos.length - 1];
+    if (e.shiftKey && e.target === primeiro) { e.preventDefault(); ultimo.focus(); }
+    else if (!e.shiftKey && e.target === ultimo) { e.preventDefault(); primeiro.focus(); }
+  });
+}
+
 function definirErroLogin(mensagem, erroUsuario) {
   const campoUsuario = document.getElementById('campo-usuario-login');
   const campoSenha   = document.getElementById('campo-senha-login');
 
   campoSenha.classList.toggle('login-erro', true);
   campoUsuario.classList.toggle('login-erro', !!erroUsuario);
+  document.getElementById('mensagem-login').textContent = mensagem;
 }
 
 function limparErroLogin() {
   document.getElementById('campo-usuario-login').classList.remove('login-erro');
   document.getElementById('campo-senha-login').classList.remove('login-erro');
+  document.getElementById('mensagem-login').textContent = '';
 }
 
 async function executarLoginRepre() {
@@ -222,15 +258,23 @@ async function executarLoginRepre() {
 /* ══════════════════════════════════════════════════════════
    Busca de atividades — API REST
    ══════════════════════════════════════════════════════════ */
+let falhaAtividades = false;
+let carregamentoCalendario, carregamentoProximas;
+let diaAposEnvio = null;
+let ultimaBuscaAtividades = 0;
 async function carregarDadosAtividades() {
-  if (!window._salaAtual) { todosDados = []; return; }
+  const busca = ++ultimaBuscaAtividades;
+  if (!window._salaAtual) { todosDados = []; falhaAtividades = false; return; }
   try {
     const salaId = window._salaAtual.id;
     const url = `/api/atividades?sala_id=${salaId}`;
     const response = await fetch(url);
     if (!response.ok) throw new Error('Erro ao carregar dados');
     const data = await response.json();
-    todosDados = (data || []).map((item) => {
+    if (busca !== ultimaBuscaAtividades) return;
+    if (!Array.isArray(data)) throw new Error('Lista de atividades inválida');
+    falhaAtividades = false;
+    todosDados = data.map((item) => {
       if (item.data && typeof item.data === 'string' && item.data.includes('-')) {
         const [ano, mes, dia] = item.data.split('-');
         item.data = `${String(dia).padStart(2,'0')}/${String(mes).padStart(2,'0')}/${ano}`;
@@ -238,8 +282,11 @@ async function carregarDadosAtividades() {
       return item;
     });
   } catch (error) {
+    if (busca !== ultimaBuscaAtividades) return;
     console.error('Erro lendo banco:', error);
+    falhaAtividades = true;
     todosDados = [];
+    return;
   }
   guiaSala.complementarDados();
 }
@@ -345,18 +392,24 @@ async function _vincularInscricaoNaSala(inscricao) {
   }
 }
 
-async function _ativarNotificacoesNoDispositivo() {
-  if (!('Notification' in window) || !('PushManager' in window)) return false;
+async function _ativarNotificacoesNoDispositivo(informar = () => {}) {
+  if (!('Notification' in window) || !('PushManager' in window) || !('serviceWorker' in navigator)) {
+    informar('Notificações indisponíveis neste navegador.');
+    return false;
+  }
 
-  const registro = await _obterRegistroServiceWorker();
-  if (!registro) return false;
 
   const respostaConfig = await fetch('/api/notificacoes/config', {
     cache: 'no-store',
   });
   const config = await respostaConfig.json().catch(() => ({}));
-
   if (!respostaConfig.ok || !config.disponivel || !config.publicKey) {
+    informar('Notificações indisponíveis no momento.');
+    return false;
+  }
+  const registro = await navigator.serviceWorker.getRegistration();
+  if (!registro?.active) {
+    informar('Não foi possível iniciar as notificações.');
     return false;
   }
 
@@ -365,6 +418,7 @@ async function _ativarNotificacoesNoDispositivo() {
     : await Notification.requestPermission();
 
   if (permissao !== 'granted') {
+    informar('Permissão para notificações não concedida.');
     _salvarPreferenciaNotificacoes(false);
     return false;
   }
@@ -476,7 +530,8 @@ function _sincronizarEstadoNotificacoesEmSegundoPlano() {
 
 function _inicializarControleNotificacoes(raiz) {
   const botao = raiz?.querySelector('#botao-notificacoes');
-  if (!botao) return;
+  const informar = texto => { raiz.querySelector('#mensagem-notificacoes').textContent = texto; };
+
 
   _atualizarVisualControleNotificacoes(botao, _estadoNotificacoesAtual);
 
@@ -489,13 +544,14 @@ function _inicializarControleNotificacoes(raiz) {
         await _sincronizacaoNotificacoesEmAndamento;
       }
 
+      informar('');
       const estavaAtiva = _estadoNotificacoesAtual === true;
       const ativa = estavaAtiva
         ? await _desativarNotificacoesNoDispositivo()
-        : await _ativarNotificacoesNoDispositivo();
-
+        : await _ativarNotificacoesNoDispositivo(informar);
       _definirEstadoNotificacoesAtual(ativa);
     } catch (erro) {
+      informar('Não foi possível alterar as notificações.');
       console.error('[notificacoes] Falha ao alterar estado:', erro);
 
       await _sincronizarEstadoNotificacoesEmSegundoPlano();
@@ -655,10 +711,10 @@ window.addEventListener('load', () => {
 /* ══════════════════════════════════════════════════════════
    Busca de URL assinada para anexos — API REST
    ══════════════════════════════════════════════════════════ */
-async function obterUrlAssinadaArquivo(path) {
+async function obterUrlAssinadaArquivo(path, signal) {
   const anexoGuia = guiaSala.urlAnexo(path);
   if (anexoGuia) return anexoGuia;
-  const r = await fetch(`/api/anexo?path=${encodeURIComponent(path)}`);
+  const r = await fetch(`/api/anexo?path=${encodeURIComponent(path)}`, { signal });
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || 'Erro ao obter link do anexo');
   return j.url;
@@ -758,6 +814,7 @@ function _atualizarModoBotaoMaterial() {
   botao.classList.remove('funcao-manual', 'funcao-editor');
   botao.style.display = '';
   botao.classList.add(temEditor ? 'funcao-editor' : 'funcao-manual');
+  botao.setAttribute('aria-label', temEditor ? 'Abrir editor' : 'Funções de uso');
 }
 
 // ── Injeta os dois SVGs no botão (executado uma única vez) ──
@@ -821,6 +878,8 @@ function atualizarModoBotaoAcao(tipoUsuario, abaAtual) {
 
   botao.style.display = '';
   botao.classList.add('funcao-' + modo);
+  botao.setAttribute('aria-label', modo === 'editor' ? 'Abrir editor' :
+    document.getElementById('formu') ? 'Prévia da atividade' : 'Funções de uso');
 }
 
 /* ══════════════════════════════════════════════════════════
@@ -864,6 +923,10 @@ function _garantirPainelEditorCalendario() {
   _painelEditorCal.appendChild(btnM);
   _painelEditorCal.appendChild(btnE);
   _painelEditorCal.appendChild(btnL);
+  btnM.setAttribute('aria-label', 'Adicionar atividade');
+  btnE.setAttribute('aria-label', 'Editar atividade');
+  btnL.setAttribute('aria-label', 'Apagar atividade');
+  acompanharPainel(_painelEditorCal);
   document.body.appendChild(_painelEditorCal);
 
   btnM.addEventListener('click', () => {
@@ -990,6 +1053,8 @@ function _garantirPainelEditorHorario() {
     'editar-hor');
 
   _painelEditorHorario.appendChild(btnE);
+  btnE.setAttribute('aria-label', 'Editar horário');
+  acompanharPainel(_painelEditorHorario);
   document.body.appendChild(_painelEditorHorario);
 
   btnE.addEventListener('click', () => _ativarModoEditorMaterial('horario', 'editar'));
@@ -1022,6 +1087,10 @@ function _garantirPainelEditorDrive() {
   _painelEditorDrive.appendChild(btnA);
   _painelEditorDrive.appendChild(btnE);
   _painelEditorDrive.appendChild(btnL);
+  btnA.setAttribute('aria-label', 'Adicionar drive');
+  btnE.setAttribute('aria-label', 'Editar drive');
+  btnL.setAttribute('aria-label', 'Apagar drive');
+  acompanharPainel(_painelEditorDrive);
   document.body.appendChild(_painelEditorDrive);
 
   btnA.addEventListener('click', () => {
@@ -1063,6 +1132,7 @@ function _sincronizarEstadoEditorMaterialUI(tipo) {
     if (colMostrada) {
       colMostrada.classList.remove('editor-modo-editar');
       if (modo === 'editar') colMostrada.classList.add('editor-modo-editar');
+      colMostrada.querySelectorAll('.aula-span-editavel').forEach(el => configurarTecladoAula(el, modo));
     }
   }
 
@@ -1241,7 +1311,11 @@ function _abrirModalConfirmacao(overlay) {
 
   overlay.classList.remove('saindo');
   if (card) card.classList.remove('saindo');
+  overlay.inert = false;
   overlay.classList.add('aberto');
+  if (document.activeElement?.matches(':focus-visible')) {
+    overlay.querySelector('.modal-confirmacao-cancelar')?.focus({ preventScroll: true });
+  }
 }
 
 function _fecharModalConfirmacao(overlay) {
@@ -1257,6 +1331,7 @@ function _fecharModalConfirmacao(overlay) {
     '.modal-confirmacao-apagar, .modal-confirmacao-acessar'
   );
 
+  overlay.inert = true;
   overlay.classList.add('saindo');
   if (card) card.classList.add('saindo');
 
@@ -1439,15 +1514,62 @@ const diasSemanaAbrev = ['D','S','T','Q','Q','S','S'];
 const normalizarTexto = (t) =>
   t ? t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim() : '';
 
-function _contarCaracteresUteis(texto,ignorarComandos=false){let valor=String(texto||'');if(ignorarComandos)valor=valor.replace(/!(?:halloween|minecraft|chocolate)\b/gi,'');return valor.replace(/\s/g,'').length;}
+// O calendário e a validação usam as datas mesmo se o módulo visual não carregar.
+// Datas civis em UTC evitam deslocamentos por horário de verão.
+function dataCivilJiesc(texto){
+ const m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(texto||''));if(!m)return null;
+ const d=+m[1],mes=+m[2],ano=+m[3];if(ano<1)return null;
+ const date=new Date(0);date.setUTCFullYear(ano,mes-1,d);date.setUTCHours(0,0,0,0);
+ return date.getUTCFullYear()===ano&&date.getUTCMonth()===mes-1&&date.getUTCDate()===d?date.getTime():null;
+}
+function dataFormularioJiesc(){
+ return ['dia','mes','ano'].map(id=>{
+  const valor=document.getElementById(id)?.value||'';
+  return id==='ano'?valor:valor.padStart(2,'0');
+ }).join('/');
+}
+function periodoJiesc(item){
+ const texto=String(item?.descricao_detalhes||''),matches=[...texto.matchAll(/!JIESC\(([^)]*)\)/gi)];
+ if(matches.length!==1)return null;
+ const inicio=dataCivilJiesc(item.data),fim=dataCivilJiesc(matches[0][1]);
+ return inicio!==null&&fim!==null&&fim>=inicio&&fim-inicio<=13*86400000?{inicio,fim,comando:matches[0][0]}:null;
+}
+function atividadeNoDia(item,data){const p=periodoJiesc(item),dia=dataCivilJiesc(data);return p?dia!==null&&dia>=p.inicio&&dia<=p.fim:item.data===data;}
+function itemVisualJiesc(item){const p=periodoJiesc(item);return p?{...item,descricao_detalhes:item.descricao_detalhes.replace(p.comando,'')}:item;}
+
+function _contarCaracteresUteis(texto, ignorarComandos = false) {
+  let valor = String(texto || '');
+  if (ignorarComandos) {
+    const item = { data: dataFormularioJiesc(), descricao_detalhes: valor };
+    valor = itemVisualJiesc(item).descricao_detalhes.replace(/!(?:halloween|minecraft|chocolate)\b/gi, '');
+  }
+  return valor.replace(/\s/g, '').length;
+}
+
+function formatarLinksDescricao(html, classe) {
+  return html.replace(/https?:\/\/[^\s<>"']+/gi, trecho => {
+    let url = trecho;
+    const pares = { ')': '(', ']': '[', '}': '{' };
+    while (url) {
+      const fim = url.at(-1);
+      const inicio = pares[fim];
+      if (inicio && url.split(fim).length > url.split(inicio).length) {
+        url = url.slice(0, -1);
+      } else if (/[.,!?:;]/.test(fim) && !url.endsWith('&amp;')) {
+        url = url.slice(0, -1);
+      } else break;
+    }
+    return '<a class="' + classe + '" href="' + url + '" target="_blank" rel="noopener noreferrer">' +
+      url + '</a>' + trecho.slice(url.length);
+  });
+}
 
 function formatarTextoDescricao(texto) {
   if (!texto || typeof texto !== 'string') return '';
   let s = texto
     .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   s = s.replace(/\*\*(.*?)\*\*/g,'<span class="texto-negrito">$1</span>');
-  s = s.replace(/(https?:\/\/[^\s<]+)/g,
-    '<a class="texto-link" href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+  s = formatarLinksDescricao(s, 'texto-link');
   s = s.replace(/\n/g,'<br>');
   return s;
 }
@@ -1683,12 +1805,16 @@ atualizarFavicon();
     setTimeout(tick, 500);
   })();
 
-  function mostrarErro() {
+  function mostrarErro(mensagem) {
     campoCod.classList.add('login-erro');
+    campoCod.setAttribute('aria-invalid', 'true');
+    document.getElementById('mensagem-sala').textContent = mensagem;
   }
 
   function limparErroSala() {
     campoCod.classList.remove('login-erro');
+    campoCod.removeAttribute('aria-invalid');
+    document.getElementById('mensagem-sala').textContent = '';
   }
 
   async function tentarEntrar() {
@@ -1707,7 +1833,7 @@ atualizarFavicon();
       const json = await r.json();
 
       if (!r.ok) {
-        mostrarErro(json.error || 'Código inválido.');
+        mostrarErro(r.status >= 500 ? 'Serviço indisponível. Tente novamente.' : 'Código inválido.');
         return;
       }
 
@@ -1728,19 +1854,13 @@ atualizarFavicon();
       overlay.classList.remove('aberto');
       overlay.style.pointerEvents = 'none';
 
-      /* Recarrega dados e re-renderiza a aba ativa em qualquer contexto */
-      const _btnAtivo = document.querySelector('.nav-btn.active');
-      carregarDadosAtividades().then(() => {
-        if (_btnAtivo) renderAbaAtiva(_btnAtivo.id);
-        /* INÍCIO/FIM — Agenda o guia após a entrada e o carregamento da sala. */
-        guiaSala.agendar();
-
-        _sincronizarEstadoNotificacoesEmSegundoPlano();
-
-        if (_atividadeNotificacaoPendente) {
-          _abrirAtividadeNotificacaoPendente();
-        }
-      });
+      // Um link pendente assume a navegação antes de carregar a aba padrão.
+      if (document.dispatchEvent(new Event('sala-identificada', { cancelable: true }))) {
+        const aba = document.querySelector('.nav-btn.active');
+        if (aba) await renderAbaAtiva(aba.id);
+      }
+      _sincronizarEstadoNotificacoesEmSegundoPlano();
+      if (_atividadeNotificacaoPendente) _abrirAtividadeNotificacaoPendente();
 
     } catch (e) {
       mostrarErro('Erro de conexão. Tente novamente.');
@@ -2435,6 +2555,7 @@ function montarPainelConfig() {
     const prev = cfgCurrent;
     cfgGen++;
     cfgCurrent = next;
+    document.querySelectorAll('[data-cfg-idx]').forEach(el => el.setAttribute('aria-pressed', String(Number(el.dataset.cfgIdx) === next)));
     positionIndicator(next, true);
     animateMorph(prev, next, cfgGen);
     _aplicarTema(next);
@@ -2458,7 +2579,10 @@ function montarPainelConfig() {
     _aplicarTema(_modoSalvo);
 
     [0,1,2].forEach(i => {
-      document.getElementById(`cfg-icone-${i}`).addEventListener('click', () => selectState(i));
+      const controle = document.getElementById('cfg-icone-' + i);
+      habilitarBotao(controle, ['Modo claro', 'Tema do sistema', 'Modo escuro'][i]);
+      controle.setAttribute('aria-pressed', String(i === cfgCurrent));
+      controle.addEventListener('click', () => selectState(i));
     });
   }
 
@@ -2467,6 +2591,8 @@ function montarPainelConfig() {
   function selecionarCor(escuro, claro, el, idx) {
     root.style.setProperty('--cor-principal-escuro', escuro.join(', '));
     root.style.setProperty('--cor-principal-claro',  claro.join(', '));
+    esferaAtual?.setAttribute('aria-pressed', 'false');
+    el.setAttribute('aria-pressed', 'true');
     if (esferaAtual) esferaAtual.classList.remove('tom-atual');
     el.classList.add('tom-atual');
     esferaAtual = el;
@@ -2491,9 +2617,12 @@ function montarPainelConfig() {
 
   // Gradiente, rotação e --esfera-claro agora vivem 100% no CSS
   // (ver seção "ESFERAS DE COR" em navbar.css)
+  const nomesCores = ['Azul','Roxo','Rosa','Vermelho','Ciano','Musgo','Cinza','Laranja','Marinho','Verde','Marrom','Amarelo'];
   PALETA.forEach(([escuro, claro], i) => {
     const el = document.getElementById(`cfg-esfera-${i}`);
     if (!el) return;
+    habilitarBotao(el, nomesCores[i]);
+    el.setAttribute('aria-pressed', 'false');
     el.addEventListener('click', () => {
       selecionarCor(escuro, claro, el, i);
     });
@@ -2513,6 +2642,8 @@ function montarPainelConfig() {
     const btnCasa = document.getElementById('exibir-casa');
     if (btnSala) btnSala.classList.toggle('exibindo', _filtroExibicao.sala);
     if (btnCasa) btnCasa.classList.toggle('exibindo', _filtroExibicao.casa);
+    btnSala?.setAttribute('aria-pressed', String(_filtroExibicao.sala));
+    btnCasa?.setAttribute('aria-pressed', String(_filtroExibicao.casa));
   }
 
   function _toggleExibicao(local) {
@@ -2703,6 +2834,15 @@ function _renderEstruturaMateriais() {
   cardsMateria.forEach(card => {
     const parteFixa = card.querySelector('.parte-fixa-material');
     if (!parteFixa) return;
+    habilitarBotao(parteFixa);
+    const sincronizarMaterial = () => {
+      const aberto = card.classList.contains('material-aberto');
+      parteFixa.setAttribute('aria-expanded', String(aberto));
+      const painel = card.querySelector('.conteudo-material, .card-carga');
+      if (painel) painel.inert = !aberto;
+    };
+    sincronizarMaterial();
+    new MutationObserver(sincronizarMaterial).observe(card,{attributes:true,attributeFilter:['class']});
     parteFixa.addEventListener('click', function () {
       const jaAberto = card.classList.contains('material-aberto');
       cardsMateria.forEach(c => c.classList.remove('material-aberto'));
@@ -2735,6 +2875,7 @@ function _renderEstruturaMateriais() {
   Object.entries(_portaisLinks).forEach(([id, { url, nome }]) => {
     const el = conteudoTipo.querySelector('#' + id);
     if (!el) return;
+    habilitarBotao(el, nome);
     el.addEventListener('click', (e) => {
       e.stopPropagation();
       _exibirConfirmacaoAcessarPlataforma(url, nome);
@@ -2922,6 +3063,7 @@ function _iniciarCardDrive() {
 
     const card = document.createElement('div');
     card.className = 'card-drive' + (classeArea ? ' ' + classeArea : '');
+    if (sessao || d.link) habilitarBotao(card, 'Drive de ' + nomeProf + ', ' + areaLabel);
     card.innerHTML = `
       <div class="area-drive"><h2>${areaLabel}</h2></div>
       <div class="dados-drive">
@@ -3121,7 +3263,10 @@ buttons.forEach(btn => btn.addEventListener('click', () => {
   const initBtn = document.getElementById('btn-calendario');
   moverParaBtn(initBtn);
   atualizarNomeAba('btn-calendario');
-  renderAbaAtiva('btn-calendario');
+  // Os módulos defer precisam estar prontos antes da primeira renderização.
+  window.addEventListener('DOMContentLoaded', () => {
+    if (!conteudoTipo.firstElementChild) renderAbaAtiva('btn-calendario');
+  }, { once: true });
   atualizarModoBotaoAcao('aluno', 'btn-calendario'); // estado inicial: aluno, calendário
 
   // Carrega professores do banco na inicialização (autocomplete e modais)
@@ -3144,8 +3289,12 @@ const btnFecharModal = document.getElementById('botao-fechar-modal-login');
 
 let typewriterIniciado = false;
 
-function abrirModalLogin() {
+function abrirModalLogin(evento) {
+  modalLogin.inert = false;
   modalLogin.classList.add('aberto');
+  // Pelo toque, o teclado virtual só abre quando o campo for escolhido.
+  const focoInicial = evento?.detail ? btnFecharModal : document.getElementById('campo-usuario-login');
+  focoInicial.focus({ preventScroll: true });
   if (!typewriterIniciado) {
     typewriterIniciado = true;
     iniciarAnimacaoTituloLogin();
@@ -3161,6 +3310,7 @@ function fecharModalLogin(loginBemSucedido) {
     atualizarNomeAba(destino.id);
     atualizarModoBotaoAcao(sessao ? 'admin' : 'aluno', destino.id);
     btnAnteriorAoModal = null;
+    btnAdd.focus({ preventScroll: true });
   }
 }
 
@@ -3177,7 +3327,7 @@ modalLogin.addEventListener('click', (e) => {
 
 /* Fechar com Escape */
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') fecharModalLogin(false);
+  if (e.key === 'Escape' && modalLogin.classList.contains('aberto')) fecharModalLogin(false);
 });
 
 
@@ -3191,6 +3341,7 @@ function aplicarSessaoRepre(data) {
   nomesAbas['botao-navbar-adicionar'] = { nome: 'adicionar', id: 'aba-adicionar' };
 
   btnAdd.title = 'Adicionar tarefa';
+  btnAdd.setAttribute('aria-label', btnAdd.title);
   btnAdd.removeEventListener('click', abrirModalLogin);
   btnAdd.addEventListener('click', () => abrirModalCadastroTarefa());
 
@@ -3225,20 +3376,20 @@ const _htmlFormulario = `
           <div id="deslizador-container">
             <div id="deslizador-trilha"></div>
             <div id="deslizador-bola"></div>
-            <input type="range" min="0" max="5" step="1" value="0" id="deslizador" name="deslizador">
+            <input type="range" min="0" max="5" step="1" value="0" id="deslizador" aria-label="Área de conhecimento" name="deslizador">
           </div>
         </div>
       </li>
       <li class="campo-prof">
         <a class="nome-campo">De:</a>
-        <input id="entrada-professor" name="entrada-professor" type="text" autocomplete="off">
+        <input id="entrada-professor" aria-label="Professor ou professora" name="entrada-professor" type="text" autocomplete="off">
         <div id="visor-professor"></div>
       </li>
       <li class="campo-tipo">
-        <a class="nome-campo">Tipo:</a>
+        <a class="nome-campo" id="nome-campo-tipo">Tipo:</a>
         <input type="hidden" name="tipo" id="input-tipo-valor" value="selecione">
         <div id="menu-externo">
-          <div id="menu-interno">
+          <div id="menu-interno" aria-labelledby="nome-campo-tipo texto-selecao">
             <span id="texto-selecao">selecione</span>
             <svg id="icone-seta-tipo" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="m6 9 6 6 6-6"/>
@@ -3255,11 +3406,11 @@ const _htmlFormulario = `
       <li class="campo-data">
         <a class="nome-campo">Data:</a>
         <div class="entrada-data">
-          <input type="text" id="dia" name="dia" maxlength="2" placeholder="DD" inputmode="numeric" autocomplete="off">
+          <input type="text" id="dia" name="dia" aria-label="Dia" maxlength="2" placeholder="DD" inputmode="numeric" autocomplete="off">
           <span class="separador">/</span>
-          <input type="text" id="mes" name="mes" maxlength="2" placeholder="MM" inputmode="numeric" autocomplete="off">
+          <input type="text" id="mes" name="mes" aria-label="Mês" maxlength="2" placeholder="MM" inputmode="numeric" autocomplete="off">
           <span class="separador">/</span>
-          <input type="text" id="ano" name="ano" maxlength="4" placeholder="AAAA" inputmode="numeric" autocomplete="off">
+          <input type="text" id="ano" name="ano" aria-label="Ano" maxlength="4" placeholder="AAAA" inputmode="numeric" autocomplete="off">
         </div>
       </li>
       <li class="campo-local">
@@ -3267,7 +3418,7 @@ const _htmlFormulario = `
         <div id="container-local">
           <h2 id="local-sala">sala</h2>
           <div id="container-chave-local">
-            <input class="controle-local-invisivel" type="checkbox" id="chave-local" name="chave-local">
+            <input class="controle-local-invisivel" type="checkbox" id="chave-local" aria-label="Atividade para casa" name="chave-local">
             <div class="trilha-fundo"><div class="botao-bola"></div></div>
           </div>
           <h2 id="local-casa">casa</h2>
@@ -3280,7 +3431,7 @@ const _htmlFormulario = `
           <textarea id="entrada-detalhes" name="entrada-detalhes" placeholder="detalhes aqui..." rows="50"></textarea>
           <div class="preview-detalhes" aria-hidden="true"></div>
           <div id="botoes-descricao">
-            <button type="button" id="botao-remover-descricao">
+            <button type="button" id="botao-remover-descricao" aria-label="Remover descrição">
               <svg id="icone-tampa-lixeira" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
               </svg>
@@ -3302,7 +3453,7 @@ const _htmlFormulario = `
               </svg>
               <input type="file" id="bloco-arquivo-anexo" name="bloco-arquivo-anexo" class="input-arquivo-oculto" multiple>
             </label>
-            <button type="button" id="botao-expandir">
+            <button type="button" id="botao-expandir" aria-label="Expandir detalhes">
               <input type="hidden" id="marcador-tem-anexo" name="marcador-tem-anexo" value="0">
               <svg class="icone-seta-superior" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M7 17l10-10"/><path d="M17 17V7H7"/>
@@ -3320,17 +3471,17 @@ const _htmlFormulario = `
       <li id="secao-envio">
         <button type="submit" id="botao-postar">Postar</button>
         <div class="secao-duplica">
-          <button type="button" id="botao-descricao-anterior">
+          <button type="button" id="botao-descricao-anterior" aria-label="Descrição anterior">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
               <path d="m15 18-6-6 6-6"/>
             </svg>
           </button>
-          <button type="button" id="botao-adicionar-descricao">
+          <button type="button" id="botao-adicionar-descricao" aria-label="Adicionar descrição">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
               <path d="M5 12h14"/><path d="M12 5v14"/>
             </svg>
           </button>
-          <button type="button" id="botao-descricao-seguinte">
+          <button type="button" id="botao-descricao-seguinte" aria-label="Próxima descrição">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
               <path d="m9 18 6-6-6-6"/>
             </svg>
@@ -3369,6 +3520,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
     let animacaoPalavraArea = null;
     let versaoPalavraArea = 0;
     function atualizarSeletorArea(valor) {
+      deslizador.setAttribute('aria-valuetext',materias[valor]);
       const dc = document.getElementById('deslizador-container');
       const pct = (valor / 5) * 100;
       deslizadorBola.style.left = (pct / 100) * (dc.offsetWidth - deslizadorBola.offsetWidth) + 'px';
@@ -3455,6 +3607,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
     });
     realInput.addEventListener('keydown', e => {
       if ((e.key === 'Tab' || e.key === 'Enter' || e.key === 'ArrowRight') && currentSuggestion) {
+        if (e.key === 'Tab' && (e.shiftKey || realInput.value === currentSuggestion)) return;
         if (e.key === 'ArrowRight' && realInput.selectionStart !== realInput.value.length) return;
         e.preventDefault(); realInput.value = currentSuggestion; atualizar();
       } else if (e.key === 'Escape') { realInput.value = ''; atualizar(); }
@@ -3471,16 +3624,55 @@ function _inicializarLogicaFormulario(itemEdicao) {
     const menuExterno = document.getElementById('menu-externo');
     const opcoes = document.querySelectorAll('.opcao');
     if (!menuInterno) return;
+    const lista = menuExterno.querySelector('#lista-opcoes');
+    habilitarBotao(menuInterno);
+    menuInterno.setAttribute('aria-controls', lista.id);
+    menuInterno.setAttribute('aria-expanded', 'false');
+    lista.inert = true;
     let ultimaSelecionada = null;
     let animando = false;
     function fechar() {
+      if (animando || !menuExterno.classList.contains('ativo')) return;
+      menuInterno.setAttribute('aria-expanded', 'false');
+      lista.inert = true;
       animando = true;
       menuExterno.classList.add('estado-fechando');
       setTimeout(() => { menuExterno.classList.remove('ativo','estado-fechando'); animando = false; }, 650);
     }
-    function abrir() { menuExterno.classList.remove('estado-fechando'); menuExterno.classList.add('ativo'); animando = false; }
-    menuInterno.addEventListener('click', () => { if (animando) return; menuExterno.classList.contains('ativo') ? fechar() : abrir(); });
+    function abrir() {
+      if (animando) return;
+      lista.inert = false;
+      menuInterno.setAttribute('aria-expanded', 'true');
+      menuExterno.classList.remove('estado-fechando');
+      menuExterno.classList.add('ativo');
+    }
+    menuInterno.addEventListener('click', e => {
+      if (animando) return;
+      if (menuExterno.classList.contains('ativo')) return fechar();
+      abrir();
+      if (!e.detail) [...opcoes].find(o => o !== ultimaSelecionada)?.focus();
+    });
+    menuExterno.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        menuInterno.focus();
+        fechar();
+        return;
+      }
+      if (!['ArrowDown','ArrowUp','Home','End'].includes(e.key) || animando) return;
+      e.preventDefault();
+      abrir();
+      const itens = [...opcoes].filter(o => o !== ultimaSelecionada);
+      const pos = itens.indexOf(e.target);
+      const proximo = e.key === 'Home' ? 0 : e.key === 'End' ? itens.length - 1 :
+        e.key === 'ArrowUp' ? (pos <= 0 ? itens.length - 1 : pos - 1) : (pos + 1) % itens.length;
+      itens[proximo]?.focus();
+    });
+    menuExterno.addEventListener('focusout', e => {
+      if (e.relatedTarget && !menuExterno.contains(e.relatedTarget)) fechar();
+    });
     opcoes.forEach(opcao => {
+      habilitarBotao(opcao);
       opcao.addEventListener('click', e => {
         e.stopPropagation();
         if (ultimaSelecionada && ultimaSelecionada !== opcao) ultimaSelecionada.style.display = '';
@@ -3495,6 +3687,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
           menuInterno.style.boxShadow = `0 0 7.5px rgba(${corOpClaro},1)`;
           textoSpan.style.textShadow = `-1.5px 2px 2px rgba(${corOpClaro},0.5),0 0 5px rgba(${corOp},0.3)`;
         }
+        if (document.activeElement === opcao) menuInterno.focus({preventScroll:true});
         opcao.style.display = 'none';
         ultimaSelecionada = opcao;
         setTimeout(() => fechar(), 100);
@@ -3537,7 +3730,10 @@ function _inicializarLogicaFormulario(itemEdicao) {
   (function inicializarBlocoDescricao() {
     const overlayAnexo = (function() {
       const overlay = document.createElement('div');
+      overlay.inert = true;
       overlay.className = 'modal-overlay';
+      overlay.setAttribute('role', 'alertdialog');
+      overlay.setAttribute('aria-modal', 'true');
       const aviso = document.createElement('div');
       aviso.className = 'anexo-com-erro';
       const span = document.createElement('span');
@@ -3547,8 +3743,16 @@ function _inicializarLogicaFormulario(itemEdicao) {
       span.appendChild(h2); span.appendChild(h3);
       const botaoOk = document.createElement('button');
       botaoOk.type = 'button'; botaoOk.textContent = 'ok';
-      botaoOk.onclick = () => overlay.classList.remove('aberto');
-      overlay.addEventListener('click', e => { if (e.target === overlay) overlay.classList.remove('aberto'); });
+      const fechar = () => {
+        overlay.classList.remove('aberto');
+        overlay.inert = true;
+      };
+      botaoOk.onclick = fechar;
+      overlay.addEventListener('click', e => { if (e.target === overlay) fechar(); });
+      overlay.addEventListener('keydown', e => {
+        if (e.key === 'Tab') e.preventDefault();
+        if (e.key === 'Escape') fechar();
+      });
       aviso.appendChild(span); aviso.appendChild(botaoOk);
       overlay.appendChild(aviso); document.body.appendChild(overlay);
       return overlay;
@@ -3557,14 +3761,31 @@ function _inicializarLogicaFormulario(itemEdicao) {
     function exibirAvisoAnexo(h2, h3) {
       overlayAnexo.querySelector('h2').textContent = h2;
       overlayAnexo.querySelector('h3').textContent = h3;
+      overlayAnexo.setAttribute('aria-label', h2 + '. ' + h3);
+      overlayAnexo.inert = false;
       overlayAnexo.classList.add('aberto');
+      overlayAnexo.querySelector('button').focus();
     }
+    state.avisar = exibirAvisoAnexo;
+    state.manterPendentes = enviadas => {
+      for (const secao of enviadas) {
+        const idx = Number(secao.dataset.indice);
+        state.descricoes = state.descricoes.filter(id => id !== idx);
+        delete state.arquivos[idx];
+        secao.remove();
+      }
+      state.currentIndex = state.descricoes[0];
+      atualizarRotulos();
+      atualizarQuantidade();
+      atualizarExibicao();
+      document.dispatchEvent(new CustomEvent('formstate-changed'));
+    };
 
     function formatarPreviewDescricao(texto) {
       if (!texto || typeof texto !== 'string') return '';
       let s = texto.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
       s = s.replace(/\*\*(.*?)\*\*/g, (_,c) => `<span class="asterisco-preview">**</span><span class="texto-negrito-descricao">${c}</span><span class="asterisco-preview">**</span>`);
-      s = s.replace(/(https?:\/\/[^\s<]+)/g, '<a class="texto-link-descricao" href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+      s = formatarLinksDescricao(s, 'texto-link-descricao');
       s = s.replace(/\n/g,'<br>');
       return s;
     }
@@ -3595,13 +3816,17 @@ function _inicializarLogicaFormulario(itemEdicao) {
           <div class="arquivo-nome" title="${arquivo.name}">${arquivo.name}</div>
         `;
         if (arquivo._existente) {
-          preview.querySelector('.arquivo-icone').addEventListener('click', async e => {
+          const abrir = preview.querySelector('.arquivo-icone');
+          habilitarBotao(abrir, 'Visualizar ' + arquivo.name);
+          abrir.addEventListener('click', async e => {
             e.stopPropagation();
             try { await abrirAnexoNoVisualizador(arquivo._path); }
             catch(err) { console.error(err); alert(err.message); }
           });
         }
-        preview.querySelector('.botao-excluir-arquivo').onclick = e => {
+        const remover = preview.querySelector('.botao-excluir-arquivo');
+        habilitarBotao(remover, 'Remover ' + arquivo.name);
+        remover.onclick = e => {
           e.stopPropagation();
           state.arquivos[idx].splice(i, 1);
           const descEl = document.querySelector(`.bloco-descricao[data-indice="${idx}"]`);
@@ -3624,6 +3849,8 @@ function _inicializarLogicaFormulario(itemEdicao) {
         const cdContainer = desc.querySelector('#container-detalhes');
         const areaArq = desc.querySelector('#painel-arquivos-anexados');
         const btnExp = desc.querySelector('#botao-expandir');
+        btnExp.setAttribute('aria-expanded', String(ativa && state.userWantsExpanded));
+        btnExp.setAttribute('aria-label', ativa && state.userWantsExpanded ? 'Recolher detalhes' : 'Expandir detalhes');
         atualizarEstadoBotaoAnexo(desc, idx);
         desc.style.opacity = ativa ? '1' : '0';
         desc.style.pointerEvents = ativa ? 'auto' : 'none';
@@ -3638,6 +3865,8 @@ function _inicializarLogicaFormulario(itemEdicao) {
       });
       atualizarBotoes();
     }
+
+    state.atualizarExibicao = atualizarExibicao;
 
     function atualizarBotoes() {
       const idxs = state.descricoes.slice().sort((a,b) => a-b);
@@ -3672,7 +3901,10 @@ function _inicializarLogicaFormulario(itemEdicao) {
 
       const novoId = `arquivo-${idx}`;
       if (inputArq) inputArq.id = novoId;
-      if (labelAnexo) labelAnexo.setAttribute('for', novoId);
+      if (labelAnexo) {
+        labelAnexo.setAttribute('for', novoId);
+        habilitarBotao(labelAnexo, 'Anexar arquivos');
+      }
 
       function atualizarEspelho() {
         if (!inpDet || !prevDet) return;
@@ -3803,16 +4035,19 @@ function _inicializarLogicaFormulario(itemEdicao) {
       overlayEnvio = null;
     };
 
-    const voltarCalendarioDepoisDoErro = erro => {
-      console.error('Erro ao enviar atividade:', erro);
-
-      setTimeout(() => {
-        esconderCarregamentoEnvio();
-
-        const btnCal = document.getElementById('btn-calendario');
-        if (btnCal) btnCal.click();
-      }, 5000);
-    };
+    let edicaoConfirmada = null;
+    function informarFalha(titulo, mensagem) {
+      esconderCarregamentoEnvio();
+      if (formulario.isConnected) state.avisar(titulo, mensagem);
+    }
+    function concluirEnvio(dia, mes, ano) {
+      esconderCarregamentoEnvio();
+      if (!formulario.isConnected) return;
+      mesAtual = mes;
+      anoAtual = ano;
+      diaAposEnvio = { dia, mes, data: formatarDataParaComparacao(dia, mes, ano) };
+      document.getElementById('btn-calendario').click();
+    }
 
     const nomesProfessores = window._listaProfessores && window._listaProfessores.length
       ? window._listaProfessores
@@ -3893,7 +4128,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
       if (b) b.addEventListener('click', () => setTimeout(atualizarGuia, 10));
     });
 
-    formulario.addEventListener('submit', function(e) {
+    formulario.addEventListener('submit', async function(e) {
       e.preventDefault();
       if (envioEmAndamento) return;
 
@@ -3912,7 +4147,13 @@ function _inicializarLogicaFormulario(itemEdicao) {
       const modoEdicaoValidacao = formulario.dataset.modoEdicao === '1';
       let dataOk = !isNaN(d) && !isNaN(m) && !isNaN(a) && (modoEdicaoValidacao || a === hoje.getFullYear());
       if (dataOk) { const di = new Date(a, m-1, d); if (di.getFullYear()!==a||di.getMonth()!==m-1||di.getDate()!==d) dataOk=false; }
-      if (!dataOk) { dataLi.classList.add('erro-envio'); ok = false; }
+      if (!dataOk) {
+        dataLi.classList.add('erro-envio');
+        if (!modoEdicaoValidacao && Number.isFinite(a) && a !== hoje.getFullYear()) {
+          state.avisar('ano inválido', 'Para adicionar uma atividade, use o ano de ' + hoje.getFullYear() + '.');
+        }
+        ok = false;
+      }
       document.querySelectorAll('.bloco-descricao').forEach(secao => {
         const t = secao.querySelector('#entrada-titulo');
         const det = secao.querySelector('#entrada-detalhes');
@@ -3969,58 +4210,43 @@ function _inicializarLogicaFormulario(itemEdicao) {
         fdAnexos.append('_anexos_existentes', JSON.stringify(pathsExistentes));
         arquivosNovos.forEach(f => fdAnexos.append('arquivo', f, f.name));
 
-        const promessaAtualizacao = fetch(`/api/atividades/${itemIdEd}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(dadosAtualizados)
-        }).then(async r => {
-          const j = await r.json();
-
-          if (!r.ok || j.error) {
-            throw new Error(j.error || 'Erro ao salvar a atividade.');
+        const corpo = JSON.stringify(dadosAtualizados);
+        const anexosAlterados = arquivosNovos.length > 0 ||
+          JSON.stringify(pathsExistentes) !== JSON.stringify(itemEdicao.arquivos || []);
+        try {
+          // Confirma os dados antes dos arquivos. Uma nova tentativa retoma a etapa pendente.
+          if (edicaoConfirmada !== corpo) {
+            const resposta = await fetch('/api/atividades/' + itemIdEd, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: corpo
+            });
+            if (!resposta.ok || (await resposta.json()).error) throw new Error('Falha na edição');
+            edicaoConfirmada = corpo;
           }
-        });
-
-        const promessaAnexos = fetch(`/api/atividades/${itemIdEd}/anexos`, {
-          method: 'POST',
-          body: fdAnexos
-        }).then(async r => {
-          const j = await r.json();
-
-          if (!r.ok || j.error) {
-            throw new Error(j.error || 'Erro ao salvar os anexos.');
+          if (anexosAlterados) {
+            const resposta = await fetch('/api/atividades/' + itemIdEd + '/anexos', {
+              method: 'POST', body: fdAnexos
+            });
+            if (!resposta.ok || (await resposta.json()).error) throw new Error('Falha nos anexos');
           }
-        });
-
-        Promise.all([promessaAtualizacao, promessaAnexos])
-          .then(() => {
-            const partesDt = dadosAtualizados.data.split('-');
-            const dataVoltaStr = `${String(partesDt[2]).padStart(2,'0')}/${String(partesDt[1]).padStart(2,'0')}/${partesDt[0]}`;
-            const diaNum = parseInt(partesDt[2], 10);
-            const mesNum = parseInt(partesDt[1], 10) - 1;
-            const _orig = carregarDadosAtividades;
-
-            carregarDadosAtividades = async function() {
-              await _orig();
-              carregarDadosAtividades = _orig;
-              renderizarCalendarioComEventos();
-              abrirPainelDia(diaNum, mesNum, dataVoltaStr);
-            };
-
-            esconderCarregamentoEnvio();
-
-            const btnCal = document.getElementById('btn-calendario');
-            if (btnCal) btnCal.click();
-          })
-          .catch(erro => {
-            voltarCalendarioDepoisDoErro(erro);
-          });
-
+        } catch (erro) {
+          console.error('Erro ao salvar atividade', erro);
+          if (edicaoConfirmada === corpo) {
+            informarFalha('anexos pendentes', 'Dados salvos. Tente enviar os anexos novamente.');
+          } else {
+            informarFalha('erro ao salvar', 'A edição foi mantida. Tente novamente.');
+          }
+          return;
+        }
+        concluirEnvio(d, m - 1, a);
         return;
       }
 
       // ── Modo criação: POST normal ao servidor ──
-      const envios = Array.from(document.querySelectorAll('.bloco-descricao')).map(secao => {
+      const secoes = Array.from(formulario.querySelectorAll('.bloco-descricao'))
+        .filter(el => state.descricoes.includes(Number(el.dataset.indice)));
+      const envios = secoes.map(secao => {
         const idx = parseInt(secao.dataset.indice);
         const fd = new FormData();
         Object.entries(fixos).forEach(([k,v]) => fd.append(k, v));
@@ -4041,30 +4267,23 @@ function _inicializarLogicaFormulario(itemEdicao) {
         });
       });
 
-      Promise.all(envios).then(async () => {
-        const dia  = parseInt(fixos['dia'],  10);
-        const mes  = parseInt(fixos['mes'],  10) - 1; // 0-based
-        const ano  = parseInt(fixos['ano'],  10);
-        const dataVoltaStr = `${String(fixos['dia']).padStart(2,'0')}/${String(fixos['mes']).padStart(2,'0')}/${fixos['ano']}`;
-
-        // Monkey-patch temporário: após recarregar os dados, abre o painel do dia
-        const _orig = carregarDadosAtividades;
-        carregarDadosAtividades = async function() {
-          await _orig();
-          carregarDadosAtividades = _orig;
-          renderizarCalendarioComEventos();
-          abrirPainelDia(dia, mes, dataVoltaStr);
-        };
-
-        esconderCarregamentoEnvio();
-
-        // Navega para o calendário (dispara renderAbaAtiva → carregarDadosAtividades)
-        const btnCal = document.getElementById('btn-calendario');
-        if (btnCal) btnCal.click();
-      })
-        .catch(erro => {
-          voltarCalendarioDepoisDoErro(erro);
-        });
+      const resultados = await Promise.allSettled(envios);
+      const enviadas = secoes.filter((_, i) => resultados[i].status === 'fulfilled');
+      if (enviadas.length === secoes.length) {
+        concluirEnvio(d, m - 1, a);
+        return;
+      }
+      if (!enviadas.length) {
+        informarFalha('erro ao postar', 'Envio não confirmado. O formulário foi mantido.');
+        return;
+      }
+      const confirmadas = resultados.flatMap((r, i) => r.status === 'fulfilled' ? [i + 1] : []);
+      const pendentes = resultados.flatMap((r, i) => r.status === 'rejected' ? [i + 1] : []);
+      if (formulario.isConnected) state.manterPendentes(enviadas);
+      const sucesso = confirmadas.length === 1 ? 'Descrição ' + confirmadas[0] + ' enviada.' :
+        'Descrições ' + confirmadas.join(' e ') + ' enviadas.';
+      const falta = pendentes.length === 1 ? 'Falta enviar a ' : 'Faltam enviar a ';
+      informarFalha('envio parcial', sucesso + ' ' + falta + pendentes.join(' e a ') + '. Tente novamente.');
     });
 
     const limparErro = e => {
@@ -4184,8 +4403,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
             const hid = primeiraDesc.querySelector('#marcador-tem-anexo');
             if (hid) hid.value = '1';
             state.userWantsExpanded = true;
-            atualizarEstadoBotaoAnexo(primeiraDesc, 0);
-            atualizarExibicao();
+            state.atualizarExibicao();
           }
         }
 
@@ -4229,7 +4447,7 @@ const _htmlModalDrive = (semLink = false) => `
       <form id="form-drive">
         <ul id="lista-campos-drive">
           <li class="topo-modal-drive">
-            <button class="fechar" type="button" id="botao-fechar-drive">
+            <button class="fechar" type="button" id="botao-fechar-drive" aria-label="Fechar cadastro">
               <svg class="icone-fechar" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
               </svg>
@@ -4243,7 +4461,7 @@ const _htmlModalDrive = (semLink = false) => `
               <div id="seletor-disciplina-container">
                 <div id="seletor-disciplina-trilha"></div>
                 <div id="seletor-disciplina-bola"></div>
-                <input type="range" min="0" max="5" step="1" value="0" id="seletor-disciplina" name="seletor-disciplina">
+                <input type="range" min="0" max="5" step="1" value="0" id="seletor-disciplina" name="seletor-disciplina" aria-label="Área de conhecimento">
               </div>
             </div>
           </li>
@@ -4281,6 +4499,16 @@ const DISCIPLINAS_API   = ['matematica','itinerario','linguagens','humanas','nat
 let _modalDriveEl = null;
 let _modalDriveItemId = null; // null = criação, número = edição
 
+function linkDriveValido(valor) {
+  if (typeof valor !== 'string' || !/^https?:\/\/[^/?#\\]/i.test(valor) || /[\s\\]/.test(valor)) return false;
+  try {
+    const host = new URL(valor).hostname;
+    return !!host && !host.startsWith('.') && !host.includes('..');
+  } catch {
+    return false;
+  }
+}
+
 function _abrirModalDrive(itemEdicao, semLink = false) {
   // Destrói instância anterior se existir
   if (_modalDriveEl) { _modalDriveEl.remove(); _modalDriveEl = null; }
@@ -4312,6 +4540,7 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
       const trilha = document.getElementById('seletor-disciplina-trilha');
       trilha.style.background = `rgb(${cor})`;
       trilha.style.outline = `3.75px solid rgb(${cor})`;
+      seletor.setAttribute('aria-valuetext', DISCIPLINAS_DRIVE[v]);
       trocarPalavraEditor(textoDisciplina, DISCIPLINAS_DRIVE[v], v); textoDisciplina.closest(".campo-disciplina").classList.toggle("disciplina-integrado",v===5);
       textoDisciplina.style.setProperty('--cor-texto-disciplina', `var(--cor-${['matematica','itinerario','linguagens','humanas','natureza','integrado'][v]})`);
       textoDisciplina.style.removeProperty('background');
@@ -4376,6 +4605,7 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
     });
     inp.addEventListener('keydown', e => {
       if ((e.key === 'Tab' || e.key === 'Enter' || e.key === 'ArrowRight') && sugestao) {
+        if (e.key === 'Tab' && (e.shiftKey || inp.value === sugestao)) return;
         if (e.key === 'ArrowRight' && inp.selectionStart !== inp.value.length) return;
         e.preventDefault(); inp.value = sugestao; atualizar();
       } else if (e.key === 'Escape') { inp.value = ''; atualizar(); }
@@ -4459,7 +4689,7 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
     const campoLink  = document.querySelector('.campo-link');
     if (!autorValido) { if (campoAutor) campoAutor.classList.add('erro-envio'); ok = false; }
     if (!semLink) {
-      const temLink = link && /https?:\/\/\S+/.test(link);
+      const temLink = linkDriveValido(link);
       if (!temLink) { if (campoLink) campoLink.classList.add('erro-envio'); ok = false; }
     }
     if (!ok) return;
@@ -4747,10 +4977,11 @@ function _htmlConteudoManual(abaId) {
       <li id="manual-config-li-notificacoes">
         <div class="manual-config-item manual-config-item-notificacoes">
           <span class="manual-config-item-label manual-config-label-notificacoes">notificações:</span>
-          <button id="botao-notificacoes" class="manual-config-slider desativado" type="button" role="switch" aria-checked="false" aria-label="Notificações desativadas">
+          <button id="botao-notificacoes" class="manual-config-slider desativado" type="button" role="switch" aria-checked="false" aria-label="Notificações desativadas" aria-describedby="mensagem-notificacoes">
             <span class="trilha-fundo-notificacoes"><span class="botao-bola-notificacoes"></span></span>
           </button>
         </div>
+        <p id="mensagem-notificacoes" class="mensagem-validacao" role="status"></p>
       </li>
       <li id="manual-config-li-guia">
         <button id="botao-rever-guia" type="button" class="manual-config-rever-guia"><h2 class="manual-config-rever-guia-texto">guia</h2></button>
@@ -4897,6 +5128,7 @@ function _vincularPreviaManual(overlay) {
     const detDiv = card.querySelector('.card-detalhes');
     if (detDiv && card.classList.contains('aberto')) {
       requestAnimationFrame(() => {
+        mostrarTituloExtenso(card);
         const maxH = _vhFixoEmPx(15);
         const hReal = Math.min(detDiv.scrollHeight, maxH);
         detDiv.style.height = `${hReal}px`;
@@ -4962,7 +5194,7 @@ function abrirModalManual(abaId, aoFechar) {
         <main id="manual-container">
           <ul id="lista-manual">
             <li class="topo-modal-manual">
-              <button class="fechar" type="button" id="botao-fechar-manual">
+              <button class="fechar" type="button" id="botao-fechar-manual" aria-label="Fechar funções de uso">
                 <svg class="icone-fechar" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M18 6 6 18"/>
                   <path d="m6 6 12 12"/>
@@ -5027,19 +5259,7 @@ function abrirModalManual(abaId, aoFechar) {
         window._salaAtual = null;
         window._codigoSalaAtual = null;
         try { localStorage.removeItem('salaAtual'); } catch(e) {}
-        location.reload();
-        /* Limpa o conteúdo de fundo antes de mostrar o modal */
-        const _btnAtivo = document.querySelector('.nav-btn.active');
-        carregarDadosAtividades().then(() => {
-          if (_btnAtivo) renderAbaAtiva(_btnAtivo.id);
-        });
-        const modalSala = document.getElementById('modal-login-sala');
-        const campoCod  = document.getElementById('campo-codigo-sala');
-        if (campoCod) campoCod.value = '';
-        if (modalSala) {
-          modalSala.style.pointerEvents = '';
-          modalSala.classList.add('aberto');
-        }
+        location.replace('/calendario');
       });
     }
   }
@@ -5047,10 +5267,10 @@ function abrirModalManual(abaId, aoFechar) {
   if (abaId === 'btn-calendario') vincularTiposManualExtra(_modalManualEl, () => fechar());
   const btnFechar = _modalManualEl.querySelector('#botao-fechar-manual');
 
+  const overlay = _modalManualEl;
   const fechar = () => {
-    if (!_modalManualEl) return;
-
-    const overlay = _modalManualEl;
+    if (_modalManualEl !== overlay || overlay.classList.contains('saindo')) return;
+    document.removeEventListener('keydown', _escManual);
     const card = overlay.querySelector('.modal-manual');
 
     overlay.classList.add('saindo');
@@ -5075,10 +5295,7 @@ function abrirModalManual(abaId, aoFechar) {
   });
 
   const _escManual = e => {
-    if (e.key === 'Escape' && _modalManualEl) {
-      fechar();
-      document.removeEventListener('keydown', _escManual);
-    }
+    if (e.key === 'Escape' && _modalManualEl === overlay) fechar();
   };
 
   document.addEventListener('keydown', _escManual);
@@ -5137,6 +5354,7 @@ function _abrirModalHorario(diaNum, posicao, aulaExistente) {
       const cor = coresRebind[v]; if(v!==5)containerRebind.closest(".campo-disciplina").style.setProperty("--tom-area", `rgb(${cor})`);
       trilhaRebind.style.background = `rgb(${cor})`;
       trilhaRebind.style.outline = `3.75px solid rgb(${cor})`;
+      seletorRebind.setAttribute('aria-valuetext', DISCIPLINAS_DRIVE[v]);
       trocarPalavraEditor(textoRebind, DISCIPLINAS_DRIVE[v], v); textoRebind.closest(".campo-disciplina").classList.toggle("disciplina-integrado",v===5);
       textoRebind.style.setProperty('--cor-texto-disciplina', `var(--cor-${['matematica','itinerario','linguagens','humanas','natureza','integrado'][v]})`);
       textoRebind.style.removeProperty('background');
@@ -5201,6 +5419,7 @@ function _abrirModalHorario(diaNum, posicao, aulaExistente) {
     });
     inp.addEventListener('keydown', e => {
       if ((e.key === 'Tab' || e.key === 'Enter' || e.key === 'ArrowRight') && sugestao) {
+        if (e.key === 'Tab' && (e.shiftKey || inp.value === sugestao)) return;
         if (e.key === 'ArrowRight' && inp.selectionStart !== inp.value.length) return;
         e.preventDefault(); inp.value = sugestao; atualizar();
       } else if (e.key === 'Escape') { inp.value = ''; atualizar(); }
@@ -5589,6 +5808,12 @@ function _exibirConfirmacaoAcessarDrive(link, nomeLabel, area) {
 /* ══════════════════════════════════════════════════════════
    Bind de cliques de edição nas colunas do horário (admin)
    ══════════════════════════════════════════════════════════ */
+function configurarTecladoAula(el, modo) {
+  el.tabIndex = modo === 'editar' ? 0 : -1;
+  if (modo === 'editar') el.setAttribute('role', 'button');
+  else el.removeAttribute('role');
+}
+
 function _bindHorarioEditorCliques() {
   const colMostrada = document.querySelector('.coluna-aulas.aula-mostrada');
   if (!colMostrada) return;
@@ -5599,6 +5824,8 @@ function _bindHorarioEditorCliques() {
     const novoEl = el.cloneNode(true);
     el.parentNode.replaceChild(novoEl, el);
     novoEl.classList.add('aula-span-editavel');
+    habilitarBotao(novoEl);
+    configurarTecladoAula(novoEl, modoEditorMaterialHorario);
     novoEl.addEventListener('click', () => {
       if (modoEditorMaterialHorario !== 'editar') return;
       // Descobre dia atual
@@ -5627,7 +5854,8 @@ function abrirModalCadastroTarefa(itemEdicao) {
   return transicionarPainel(() => abrirModalCadastroTarefaSemTransicao(itemEdicao), true, sentido);
 }
 function abrirModalCadastroTarefaSemTransicao(itemEdicao) {
-  fecharEditorCalendario();
+  resetarEditorCalendario();
+  resetarEditorMaterial();
   limparConteudo();
   conteudoTipo.innerHTML = _htmlFormulario;
   mostrarConteudo();
@@ -5804,9 +6032,7 @@ function alternarCamadaDesfoque(abrir) {
       camadaBorrao.className = 'camada-desfoque-fundo';
       camadaBorrao.addEventListener('click', () => {
         if (overlayViewer && overlayViewer.classList.contains('aberto')) {
-          overlayViewer.classList.remove('aberto');
-          if (viewerFrame) viewerFrame.innerHTML = '';
-          document.body.style.overflow = '';
+          fecharVisualizador();
           return;
         }
       });
@@ -5850,10 +6076,12 @@ function montarPainelAtividadesProximas() {
     </div>
   `;
 
-  _comTempoMinimo(
+  const lista = document.getElementById('lista-atividades-proximas');
+  carregamentoProximas = _comTempoMinimo(
     carregarDadosAtividades(),
     1700,
     function() {
+      if (!lista.isConnected) return;
       atualizarCacheAtividadesProximas();
       renderizarListaAtividadesProximas();
     }
@@ -5895,7 +6123,7 @@ function ordenarAtividadesProximas(a, b) {
     .localeCompare((b.descricao_titulo || '').toLowerCase());
 }
 
-function atualizarCacheAtividadesProximas() {
+function atualizarCacheAtividadesProximas(idVinculado = null) {
   const hoje = obterDataAtualSemHorario().getTime();
   proximasCasaCache = (todosDados || [])
     .filter(item => {
@@ -5905,6 +6133,8 @@ function atualizarCacheAtividadesProximas() {
       const periodo=periodoJiesc(item);
       const t = periodo ? (()=>{const fim=new Date(periodo.fim);return new Date(fim.getUTCFullYear(),fim.getUTCMonth(),fim.getUTCDate()).getTime();})() : converterDataBrParaDate(item.data).getTime();
       if (!Number.isFinite(t) || t < hoje) return false;
+      // O link pode apontar para uma tarefa fora do filtro local.
+      if (idVinculado != null && String(item.id) === String(idVinculado)) return true;
       // Provas têm autoridade maior: aparecem sempre, independente do filtro
       if (['evento','prova'].includes(normalizarTexto(item.tipo))) return true;
       if (!_filtroExibicao.casa && loc === 'casa') return false;
@@ -5912,6 +6142,35 @@ function atualizarCacheAtividadesProximas() {
       return true;
     })
     .sort(ordenarAtividadesProximas);
+}
+
+function definirTituloCard(card, texto) {
+  const botao = card.querySelector('.card-titulo');
+  botao.textContent = texto;
+  botao.title = texto;
+  const conteudo = card.querySelectorAll('.card-detalhes, .lista-anexos-card');
+  const sincronizar = () => {
+    const aberto = card.classList.contains('aberto');
+    if (botao.getAttribute('aria-expanded') === String(aberto)) return;
+    botao.setAttribute('aria-expanded', String(aberto));
+    conteudo.forEach(el => { el.inert = !aberto; });
+  };
+  sincronizar();
+  new MutationObserver(sincronizar).observe(card, { attributes: true, attributeFilter: ['class'] });
+}
+
+function mostrarTituloExtenso(card) {
+  const botao = card.querySelector('.card-titulo');
+  const texto = card.querySelector('.texto-detalhes');
+  if (!texto || !botao) return;
+  texto.querySelector('.titulo-completo')?.remove();
+  if (botao.scrollWidth <= botao.clientWidth) return;
+  // Preserva a altura do botão e torna o título inteiro legível na área com rolagem.
+  const titulo = document.createElement('strong');
+  titulo.className = 'titulo-completo';
+  titulo.setAttribute('aria-hidden','true');
+  titulo.textContent = botao.textContent;
+  texto.prepend(titulo);
 }
 
 function _alternarDetalhesCard(card) {
@@ -5922,6 +6181,7 @@ function _alternarDetalhesCard(card) {
     card.classList.remove('aberto');
     return;
   }
+  mostrarTituloExtenso(card);
   const altura = Math.min(detalhes.scrollHeight, _vhFixoEmPx(15));
   card.style.setProperty('--detalhes-height', altura + 'px');
   detalhes.style.height = altura + 'px';
@@ -5958,12 +6218,13 @@ function criarCardAtividadeProxima(item) {
     <div class="tag-tipo ${tipo}">${item.data.substring(0, 5)}</div>
     <div class="card-materia">${item.area || 'GERAL'}</div>
     <div class="card-prof">Prof. ${item.professor || 'Desc.'}</div>
-    <button class="card-titulo" type="button">${item.descricao_titulo || 'sem título'}</button>
+    <button class="card-titulo" type="button"></button>
     <div class="card-pontos-tipo"><div id="p1"></div><div id="p2"></div><div id="p3"></div><div id="p4"></div></div>
     <div class="card-detalhes"><div class="texto-detalhes">${formatarTextoDescricao(item.descricao_detalhes || '')}</div></div>
     ${htmlAnexos}
   `;
 
+  definirTituloCard(card, item.descricao_titulo || 'sem título');
   card.querySelector('.card-titulo').addEventListener('click', function () {
     _alternarDetalhesCard(card);
     atualizarAlturasCardsProximos();
@@ -5984,6 +6245,10 @@ function criarCardAtividadeProxima(item) {
 function renderizarListaAtividadesProximas() {
   const lista = document.getElementById('lista-atividades-proximas');
   if (!lista) return;
+  if (falhaAtividades) {
+    lista.innerHTML = criarEstadoVazioHTML('erro');
+    return;
+  }
   if (!Array.isArray(proximasCasaCache)) {
     lista.innerHTML = `<div class="mensagem-vazia">${_criarIconeCarregandoHTML()}</div>`;
     return;
@@ -6094,6 +6359,10 @@ function montarCalendario() {
   document.body.appendChild(overlayFundo);
 
   // Eventos
+  habilitarBotao(btnAnteriorCal, 'Mês anterior');
+  habilitarBotao(btnProximoCal, 'Próximo mês');
+  btnFecharAba.setAttribute('aria-label', 'Fechar dia');
+  abaTarefas.inert = true;
   btnAnteriorCal.addEventListener('click', () => navegarEntreMeses(-1));
   btnProximoCal .addEventListener('click', () => navegarEntreMeses(1));
   btnFecharAba  .addEventListener('click', fecharPainelDia);
@@ -6104,9 +6373,14 @@ function montarCalendario() {
 
   // Renderiza imediatamente sem dados, atualiza com eventos ao carregar
   renderizarCalendarioComEventos();
-  carregarDadosAtividades().then(() => {
+  const grade = containerDias;
+  const retorno = diaAposEnvio;
+  diaAposEnvio = null;
+  carregamentoCalendario = carregarDadosAtividades().then(() => {
+    if (!grade.isConnected || grade !== containerDias) return;
     renderizarCalendarioComEventos();
     iniciarAnimacaoDiasMultiplos();
+    if (retorno && !falhaAtividades) abrirPainelDia(retorno.dia, retorno.mes, retorno.data);
     /* INÍCIO/FIM — Guia após dados carregados, inclusive em sala restaurada. */
     guiaSala.agendar();
   });
@@ -6248,6 +6522,14 @@ function renderizarCalendario(calendario) {
     li.className = celula.classe;
     li.textContent = celula.dia;
     li.dataset.dataCompleta = celula.dataCompleta;
+    habilitarBotao(li, celula.dataCompleta + (li.classList.contains('tem-tarefa') ? ', com atividades' : ''));
+    li.addEventListener('keydown', e => {
+      const passo = {ArrowLeft:-1, ArrowRight:1, ArrowUp:-7, ArrowDown:7}[e.key];
+      if (!passo) return;
+      e.preventDefault();
+      const dias = [...li.parentElement.querySelectorAll('li')];
+      dias[dias.indexOf(li) + passo]?.focus();
+    });
     if (celula.attrs) {
       for (const key in celula.attrs) li.setAttribute(key, celula.attrs[key]);
     }
@@ -6274,6 +6556,12 @@ function renderizarCalendarioComEventos() {
   } finally { todosDados=dadosOriginais;Object.assign(_filtroExibicao,filtroOriginal); }
 }
 function renderizarCalendarioSemFiltroManual() {
+  if (falhaAtividades) {
+    elementoDataAtual.textContent = nomesMeses[mesAtual] + ' ' + anoAtual;
+    containerSemanas.replaceChildren();
+    containerDias.innerHTML = criarEstadoVazioHTML('erro');
+    return;
+  }
   const infoMes  = obterInformacoesMesAtual();
   const ordemDias = calcularSequenciaDiasSemana(infoMes.primeiroDia);
   renderizarCabecalhoSemana(ordemDias);
@@ -6311,12 +6599,18 @@ function _escolherLocalInicial(dataStr) {
 function abrirPainelDia(dia, mes, dataStr) {
   dataSelecionadaStr = dataStr;
   headerDataAba.textContent = `${dia} de ${nomesMeses[mes]}`;
+  abaTarefas.inert = false;
   abaTarefas.classList.remove('oculto');
   overlayFundo.classList.add('visivel');
   alternarFiltroLocal(_escolherLocalInicial(dataStr));
+  if (document.activeElement?.closest('.grade-dias-mes')) btnFecharAba.focus({preventScroll:true});
 }
 
 function fecharPainelDia() {
+  if (abaTarefas.contains(document.activeElement)) {
+    containerDias?.querySelector('[data-data-completa="' + dataSelecionadaStr + '"]')?.focus({preventScroll:true});
+  }
+  abaTarefas.inert = true;
   abaTarefas.classList.add('oculto');
   overlayFundo.classList.remove('visivel');
   document.querySelectorAll('.card-atividade.aberto').forEach(c => c.classList.remove('aberto'));
@@ -6336,7 +6630,7 @@ function renderizarListaAtividadesDia() {
     atividadeNoDia(item,dataSelecionadaStr)
   );
   if (itens.length === 0) {
-    containerAtividades.innerHTML = criarEstadoVazioHTML('atividades');
+    containerAtividades.innerHTML = criarEstadoVazioHTML(falhaAtividades ? 'erro' : 'atividades');
     return;
   }
   guiaSala.priorizar(itens.sort(ordenarAtividadesProximas)).forEach(item => criarCardAtividadeDia(item));
@@ -6376,12 +6670,13 @@ function criarCardAtividadeDia(item) {
     <div class="tag-tipo ${tipo}">${item.tipo || 'Outros'}</div>
     <div class="card-materia">${item.area || 'GERAL'}</div>
     <div class="card-prof">Prof. ${item.professor || 'Desc.'}</div>
-    <button class="card-titulo">${item.descricao_titulo || 'Sem título'}</button>
+    <button class="card-titulo" type="button"></button>
     <div class="card-pontos-tipo"><div id="p1"></div><div id="p2"></div><div id="p3"></div><div id="p4"></div></div>
     <div class="card-detalhes"><div class="texto-detalhes">${formatarTextoDescricao(item.descricao_detalhes || '')}</div></div>
     ${htmlAnexos}
   `;
 
+  definirTituloCard(card, item.descricao_titulo || 'Sem título');
   // Interceptação do editor (modos editar / apagar) — tem prioridade sobre tudo
   card.addEventListener('click', (e) => {
     _interceptarCliqueCalendarioEditor(e);
@@ -6456,6 +6751,28 @@ observer.observe(document.body);
    ══════════════════════════════════════════════════════════ */
 let overlayViewer = null, viewerFrame = null, btnFecharViewer = null, btnBaixarViewer = null;
 
+let leituraAnexo = null;
+let focoAntesDoAnexo;
+function cancelarLeituraAnexo() {
+  leituraAnexo?.abort();
+  leituraAnexo = null;
+  btnBaixarViewer.disabled = true;
+  btnBaixarViewer.onclick = null;
+  viewerFrame.replaceChildren();
+}
+function fecharVisualizador(peloHistorico = false) {
+  if (!overlayViewer?.classList.contains('aberto')) return;
+  if (!peloHistorico && history.state?.anexo) {
+    history.back();
+    return;
+  }
+  cancelarLeituraAnexo();
+  overlayViewer.classList.remove('aberto');
+  overlayViewer.inert = true;
+  document.body.style.overflow = '';
+  focoAntesDoAnexo?.focus({preventScroll: true});
+}
+
 function garantirEstruturaVisualizador() {
   if (overlayViewer) return;
 
@@ -6484,16 +6801,12 @@ function garantirEstruturaVisualizador() {
   overlayViewer.appendChild(box);
   document.body.appendChild(overlayViewer);
 
-  const fechar = () => {
-    overlayViewer.classList.remove('aberto');
-    viewerFrame.innerHTML = '';
-    document.body.style.overflow = '';
-  };
-
-  btnFecharViewer.addEventListener('click', fechar);
-  overlayViewer.addEventListener('click', e => { if (e.target === overlayViewer) fechar(); });
+  btnBaixarViewer.setAttribute('aria-label', 'Baixar anexo');
+  btnFecharViewer.setAttribute('aria-label', 'Fechar visualizador');
+  btnFecharViewer.addEventListener('click', () => fecharVisualizador());
+  overlayViewer.addEventListener('click', e => { if (e.target === overlayViewer) fecharVisualizador(); });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && overlayViewer.classList.contains('aberto')) fechar();
+    if (e.key === 'Escape') fecharVisualizador();
   });
 }
 
@@ -6513,7 +6826,7 @@ function obterExtensaoArquivoPorNome(nome) {
    ══════════════════════════════════════════════════════════ */
 
 // PDF — renderizado página a página via pdf.js (canvas)
-async function renderizarPdfNoCanvasPdfjs(url) {
+async function renderizarPdfNoCanvasPdfjs(url, signal) {
   if (typeof pdfjsLib === 'undefined') {
     if (typeof window._carregarPdfJs === 'function') {
       await window._carregarPdfJs();
@@ -6521,21 +6834,41 @@ async function renderizarPdfNoCanvasPdfjs(url) {
       throw new Error('PDF.js não carregado.');
     }
   }
-  const pdfContainer = document.createElement('div');
-  pdfContainer.classList.add('container-pdfjs');
-  viewerFrame.appendChild(pdfContainer);
+  if (signal.aborted) return;
+  // Cancela a transferência pelo navegador sem encerrar o leitor durante a inicialização.
+  const resposta = await fetch(url, { signal });
+  if (!resposta.ok) throw new Error('Arquivo indisponível.');
+  const dados = await resposta.arrayBuffer();
+  if (signal.aborted) return;
+  const tarefa = pdfjsLib.getDocument({ data: dados });
+  let renderizacao;
+  const cancelarPagina = () => renderizacao?.cancel();
+  signal.addEventListener('abort', cancelarPagina, { once: true });
+  try {
+    const pdf = await tarefa.promise;
+    if (signal.aborted) return;
+    const pdfContainer = document.createElement('div');
+    pdfContainer.classList.add('container-pdfjs');
+    const largura = Math.max((viewerFrame.clientWidth || 0) - 24, 320);
 
-  const pdf = await pdfjsLib.getDocument(url).promise;
-  const largura = Math.max((viewerFrame.clientWidth || 0) - 24, 320);
-
-  for (let n = 1; n <= pdf.numPages; n++) {
-    const page = await pdf.getPage(n);
-    const vp   = page.getViewport({ scale: largura / page.getViewport({scale:1}).width });
-    const canvas = document.createElement('canvas');
-    canvas.width  = vp.width; canvas.height = vp.height;
-    canvas.classList.add('pagina-pdfjs');
-    pdfContainer.appendChild(canvas);
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+    for (let n = 1; n <= pdf.numPages && !signal.aborted; n++) {
+      const page = await pdf.getPage(n);
+      if (signal.aborted) return;
+      const vp = page.getViewport({ scale: largura / page.getViewport({scale:1}).width });
+      const canvas = document.createElement('canvas');
+      canvas.width = vp.width;
+      canvas.height = vp.height;
+      canvas.classList.add('pagina-pdfjs');
+      renderizacao = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
+      await renderizacao.promise;
+      renderizacao = null;
+      if (signal.aborted) return;
+      if (n === 1) viewerFrame.replaceChildren(pdfContainer);
+      pdfContainer.appendChild(canvas);
+    }
+  } finally {
+    signal.removeEventListener('abort', cancelarPagina);
+    await tarefa.destroy();
   }
 }
 
@@ -6545,27 +6878,54 @@ async function renderizarPdfNoCanvasPdfjs(url) {
    (usado pelo calendário, pelo painel próximo e pelas
     abas futuras — basta chamar abrirAnexoNoVisualizador(path))
    ══════════════════════════════════════════════════════════ */
-async function abrirAnexoNoVisualizador(path) {
+async function abrirAnexoNoVisualizador(path, peloHistorico = false) {
   garantirEstruturaVisualizador();
+  if (!peloHistorico && !overlayViewer.classList.contains('aberto')) {
+    history.pushState({ ...history.state, anexo: path }, '', location.href);
+  }
+  cancelarLeituraAnexo();
+  leituraAnexo = new AbortController();
+  const {signal} = leituraAnexo;
+  focoAntesDoAnexo = document.activeElement;
+  overlayViewer.inert = false;
+  const mostrarErro = mensagem => {
+    if (signal.aborted) return;
+    const erro = document.createElement('div');
+    erro.className = 'estado-erro-visualizador';
+    erro.textContent = mensagem;
+    viewerFrame.replaceChildren(erro);
+  };
   const nome = (path || '').split('/').pop() || 'anexo';
   const ext  = obterExtensaoArquivoPorNome(nome);
 
   overlayViewer.classList.add('aberto');
   viewerFrame.innerHTML = `<div class="estado-carregando-visualizador">${_criarIconeCarregandoHTML()}</div>`;
+  btnFecharViewer.focus({ preventScroll: true });
   document.body.style.overflow = 'hidden';
 
   let url;
   const _tempoMinimo = new Promise(res => setTimeout(res, 1700));
   try {
-    const [urlResult] = await Promise.all([obterUrlAssinadaArquivo(path), _tempoMinimo]);
-    url = urlResult;
+    [url] = await Promise.all([obterUrlAssinadaArquivo(path, signal), _tempoMinimo]);
+    if (signal.aborted) return;
+    if (!url) throw new Error('Link indisponível.');
+  } catch (e) {
+    mostrarErro(e.message || 'Não foi possível carregar o anexo.');
+    return;
   }
-  catch(e) { viewerFrame.innerHTML = `<div class="estado-erro-visualizador">Erro: ${e.message}</div>`; return; }
 
+  btnBaixarViewer.disabled = false;
   btnBaixarViewer.onclick = () => {
     const a = document.createElement('a'); a.href = url; a.download = nome;
     document.body.appendChild(a); a.click(); a.remove();
   };
+
+  // O indicador permanece até o leitor terminar a primeira página.
+  if (ext === 'pdf') {
+    try { await renderizarPdfNoCanvasPdfjs(url, signal); }
+    catch(e) { mostrarErro('Erro ao abrir PDF. ' + (e.message || 'Tente novamente.')); }
+    return;
+  }
 
   viewerFrame.innerHTML = '';
 
@@ -6573,13 +6933,6 @@ async function abrirAnexoNoVisualizador(path) {
   if (['png','jpg','jpeg','gif','webp','bmp','svg'].includes(ext)) {
     const img = document.createElement('img'); img.src = url; img.alt = nome;
     viewerFrame.appendChild(img); return;
-  }
-
-  // PDF — pdf.js (canvas por página)
-  if (ext === 'pdf') {
-    try { await renderizarPdfNoCanvasPdfjs(url); }
-    catch(e) { viewerFrame.innerHTML = `<div class="estado-erro-visualizador">Erro ao abrir PDF: ${e.message}</div>`; }
-    return;
   }
 
   // Office (doc/xls/ppt e variantes) — iframe via Office Online

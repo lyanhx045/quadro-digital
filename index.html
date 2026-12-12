@@ -41,9 +41,9 @@
   <meta name="apple-mobile-web-app-title" content="Quadro Digital"/>
   <link rel="manifest" href="/manifest.json"/>
   <link rel="apple-touch-icon" href="/icons/icon-192.png"/>
-  <link rel="stylesheet" href="index.css?v=6806f8ddba4d" />
-  <link rel="preload" href="index.css?v=6806f8ddba4d" as="style">
-  <link rel="preload" href="index.js?v=8d3f1f7cd677" as="script">
+  <link rel="stylesheet" href="index.css?v=fb65c7bad22e" />
+  <link rel="preload" href="index.css?v=fb65c7bad22e" as="style">
+  <link rel="preload" href="index.js?v=fa80be39dffd" as="script">
   <link rel="preload" href="https://raw.githubusercontent.com/lyanhx045/vexa/main/Vexa.ttf" as="font" crossorigin>
 <link rel="stylesheet" href="horario-professores.css?v=92a3724765f9" />
 <link rel="stylesheet" href="mencoes-atividades.css?v=d35fc8647743"><style>
@@ -175,7 +175,7 @@ window._bootQuadro={
 #quadro-boot p .boot-legenda,
 #quadro-boot p .boot-pontos > span {background:rgb(var(--cor-letra-apagada));-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:inherit;font:inherit;}
 #quadro-boot p .boot-pontos {color:transparent;text-shadow:inherit;}
-</style><style>#quadro-boot p{background:none;-webkit-background-clip:initial;background-clip:initial}#quadro-boot .boot-pontos{background:none;-webkit-background-clip:initial;background-clip:initial}</style><style>#quadro-boot .boot-pontos span{animation:boot-ponto-pulo 1.6s ease-in-out infinite;animation-delay:0s!important}#quadro-boot .boot-pontos span:nth-child(2){animation-delay:.2s!important}#quadro-boot .boot-pontos span:nth-child(3){animation-delay:.4s!important}@media(prefers-reduced-motion:reduce){#quadro-boot .boot-pontos span{animation:none!important}}</style><link rel="stylesheet" href="halloween-atividade.css?v=05a13252ba4a"><link rel="stylesheet" href="minecraft-atividade.css?v=b23870f26a04"><link rel="stylesheet" href="pixel-efeito.css?v=cdb0c3ec6864"><link rel="stylesheet" href="jiesc-atividade.css?v=f9ac19acb904"><link rel="stylesheet" href="chocolate-atividade.css?v=dc672e295819"></head>
+</style><style>#quadro-boot p{background:none;-webkit-background-clip:initial;background-clip:initial}#quadro-boot .boot-pontos{background:none;-webkit-background-clip:initial;background-clip:initial}</style><style>#quadro-boot .boot-pontos span{animation:boot-ponto-pulo 1.6s ease-in-out infinite;animation-delay:0s!important}#quadro-boot .boot-pontos span:nth-child(2){animation-delay:.2s!important}#quadro-boot .boot-pontos span:nth-child(3){animation-delay:.4s!important}@media(prefers-reduced-motion:reduce){#quadro-boot .boot-pontos span{animation:none!important}}</style><link rel="stylesheet" href="halloween-atividade.css?v=05a13252ba4a"><link rel="stylesheet" href="minecraft-atividade.css?v=b23870f26a04"><link rel="stylesheet" href="pixel-efeito.css?v=cdb0c3ec6864"><link rel="stylesheet" href="jiesc-atividade.css?v=f9ac19acb904"><link rel="stylesheet" href="chocolate-atividade.css?v=1947aa485374"></head>
 <body>
 <div id="quadro-boot" role="status" aria-live="polite"><div class="boot-painel"><div class="boot-marca"><div class="icone-carregando"><svg class="svg-carregando" width="85" height="85" viewBox="0 0 220 220" xmlns="http://www.w3.org/2000/svg"><g class="spin-logo"><path class="arco-escuro" d="M 50,110 A 60,60 0 1 1 110,170" fill="none" stroke-width="28" stroke-linecap="round"/><path class="arco-claro"  d="M 110,50 A 60,60 0 0 1 170,110" fill="none" stroke-width="34" stroke-linecap="round"/><circle class="bola-claro" cx="110" cy="170" r="17"/></g><circle class="bola-escuro pulse-logo" cx="110" cy="110" r="17"/></svg></div></div><h1>QUADRO DIGITAL</h1><p aria-label="carregando"><span class="boot-legenda">carregando</span><span class="boot-pontos" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span></p><div class="boot-progresso" aria-hidden="true"></div></div></div>
 
@@ -263,7 +263,7 @@ window._bootQuadro={
     <div class="caixa-t" spellcheck="false">
       <input type="text" style="display:none" tabindex="-1" aria-hidden="true">
       <div class="user-t">
-        <input id="campo-codigo-sala" type="text" placeholder=" " required autocomplete="off"
+        <input id="campo-codigo-sala" aria-describedby="mensagem-sala" type="text" placeholder=" " required autocomplete="off"
           name="campo_codigo_xpto_529" spellcheck="false" autocorrect="off"
           autocapitalize="off" readonly onfocus="this.removeAttribute('readonly');">
         <label for="campo-codigo-sala">Código</label>
@@ -277,7 +277,7 @@ window._bootQuadro={
 </div>
 
 <!-- ══ Modal de Login ══════════════════════════════════════ -->
-<div class="modal-overlay" id="modal-login">
+<div class="modal-overlay" id="modal-login" inert>
   <div class="aba-login">
     <div class="fixo">
       <button class="fechar" type="button" aria-label="Fechar" id="botao-fechar-modal-login">
@@ -292,13 +292,13 @@ window._bootQuadro={
       <input type="text" style="display:none" tabindex="-1" aria-hidden="true">
       <input type="password" style="display:none" tabindex="-1" aria-hidden="true">
       <div class="user-t">
-        <input id="campo-usuario-login" type="text" placeholder=" " required
+        <input id="campo-usuario-login" aria-describedby="mensagem-login" type="text" placeholder=" " required
           name="username" autocomplete="off" spellcheck="false" autocorrect="off"
           autocapitalize="off" readonly>
         <label for="campo-usuario-login">Usuário</label>
       </div>
       <div class="user-t" id="grupo-campo-senha">
-        <input id="campo-senha-login" type="password" placeholder=" " required
+        <input id="campo-senha-login" aria-describedby="mensagem-login" type="password" placeholder=" " required
           name="password" autocomplete="off" spellcheck="false" autocorrect="off"
           autocapitalize="off" readonly>
         <label for="campo-senha-login">Senha</label>
@@ -334,7 +334,7 @@ window._bootQuadro={
     <h2 class="aba-nome" id="rotulo-aba-calendario">calendário</h2>
   </div>
 </div>
-<button id="botao-acao-topo"></button>
+<button id="botao-acao-topo" aria-label="Funções de uso"></button>
 
 <!-- ══ Navbar ══════════════════════════════════════════════ -->
 <div class="navbar-wrapper">
@@ -360,26 +360,26 @@ window._bootQuadro={
     <canvas id="canvas-indicador"></canvas>
   </div>
   <div class="nav-icons">
-    <button class="nav-btn" id="botao-navbar-adicionar">
+    <button class="nav-btn" id="botao-navbar-adicionar" aria-label="Entrar como representante">
       <svg xmlns="http://www.w3.org/2000/svg" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
         <path d="M5 12h14"/><path d="M12 5v14"/>
       </svg>
     </button>
-    <button class="nav-btn" id="bnt-proximo">
+    <button class="nav-btn" id="bnt-proximo" aria-label="Atividades próximas">
       <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
         <path d="M8 2v4"/><path d="M12 2v4"/><path d="M16 2v4"/>
         <rect width="16" height="18" x="4" y="4" rx="2"/>
         <path d="M8 10h6"/><path d="M8 14h8"/><path d="M8 18h5"/>
       </svg>
     </button>
-    <button class="nav-btn active" id="btn-calendario">
+    <button class="nav-btn active" id="btn-calendario" aria-label="Calendário">
       <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3 20a2 2 0 0 0 2 2h10a2.4 2.4 0 0 0 1.706-.706l3.588-3.588A2.4 2.4 0 0 0 21 16V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2z"/>
         <path d="M15 22v-5a1 1 0 0 1 1-1h5"/>
         <path d="M8 2v4"/><path d="M16 2v4"/><path d="M3 10h18"/>
       </svg>
     </button>
-    <button class="nav-btn" id="btn-material">
+    <button class="nav-btn" id="btn-material" aria-label="Material">
       <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
         <path d="M4 10a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>
         <path d="M8 10h8"/><path d="M8 18h8"/>
@@ -387,7 +387,7 @@ window._bootQuadro={
         <path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/>
       </svg>
     </button>
-    <button class="nav-btn" id="btn-config">
+    <button class="nav-btn" id="btn-config" aria-label="Configurações">
       <svg xmlns="http://www.w3.org/2000/svg" width="22.5" height="22.5" viewBox="0 0 24 24" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
         <path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/>
         <path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/>
@@ -402,15 +402,25 @@ window._bootQuadro={
   // pdf.js carregado sob demanda (só quando o usuário abre um PDF)
   window._pdfWorkerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   window._carregarPdfJs = function() {
-    if (window._pdfJsLoading || typeof pdfjsLib !== 'undefined') return Promise.resolve();
-    window._pdfJsLoading = true;
-    return new Promise((res, rej) => {
-      const s = document.createElement('script');
-      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-      s.onload = () => { pdfjsLib.GlobalWorkerOptions.workerSrc = window._pdfWorkerSrc; res(); };
-      s.onerror = rej;
-      document.head.appendChild(s);
-    });
+    if (typeof pdfjsLib !== 'undefined') return Promise.resolve();
+    if (!window._pdfJsLoading) {
+      window._pdfJsLoading = new Promise((res, rej) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+        s.onload = () => {
+          if (!window.pdfjsLib) return s.onerror();
+          pdfjsLib.GlobalWorkerOptions.workerSrc = window._pdfWorkerSrc;
+          res();
+        };
+        s.onerror = () => {
+          s.remove();
+          window._pdfJsLoading = null;
+          rej(new Error('Não foi possível carregar o leitor de PDF.'));
+        };
+        document.head.appendChild(s);
+      });
+    }
+    return window._pdfJsLoading;
   };
 </script>
 <script>
@@ -443,9 +453,9 @@ window.addEventListener('DOMContentLoaded',async()=>{
   finally{if(!recarregando)requestAnimationFrame(()=>requestAnimationFrame(()=>window._bootQuadro.esconder()));}
 });
 </script>
-<script src="index.js?v=8d3f1f7cd677" defer></script>
+<script src="index.js?v=fa80be39dffd" defer></script>
 <script src="horario-professores.js?v=92a3724765f9" defer></script>
-<script src="mencoes-atividades.js?v=44ca9675c3a5" defer></script><script src="navegacao-links.js?v=f63ce9de23ed" defer></script><script src="halloween-atividade.js?v=bb4a90a3fea1" defer></script><script src="pixel-efeito.js?v=05a370d4de77" defer></script><script src="minecraft-atividade.js?v=2cc7a7424e22" defer></script><script src="jiesc-atividade.js?v=918e44791593" defer></script><script src="chocolate-gotas.js?v=6b2f02114601" defer></script><script src="chocolate-sabores.js?v=213b5f1a3ac7" defer></script><script src="chocolate-atividade.js?v=08e60a540ac4" defer></script></body>
+<script src="mencoes-atividades.js?v=e9d665a58520" defer></script><script src="navegacao-links.js?v=aefd05f8c08b" defer></script><script src="halloween-atividade.js?v=bb4a90a3fea1" defer></script><script src="pixel-efeito.js?v=05a370d4de77" defer></script><script src="minecraft-atividade.js?v=2cc7a7424e22" defer></script><script src="jiesc-atividade.js?v=b2d9e3b8e6b7" defer></script><script src="chocolate-gotas.js?v=6b2f02114601" defer></script><script src="chocolate-sabores.js?v=8c207904ebca" defer></script><script src="chocolate-atividade.js?v=08e60a540ac4" defer></script></body>
 </html>
 
 

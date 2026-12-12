@@ -18,6 +18,8 @@
 .ch-nome::placeholder{color:transparent}
 .ch-nome::selection{background:transparent}
 .ch-nome-visor{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:20.5px;background:rgba(var(--cor-letra-apagada),.075);box-shadow:inset -3px -3px 6px rgba(var(--cor-inset-claro),.075),inset 3px 3px 6px rgba(var(--cor-inset-escuro),.05);font-size:105%;pointer-events:none;white-space:pre;overflow:hidden}
+.ch-nome-visor{justify-content:safe center;padding-inline:12px;box-sizing:border-box}
+.ch-nome-visor>span{flex:none}
 .ch-nome-visor .texto-digitado{color:rgb(var(--cor-letra));text-shadow:var(--text-shadow-letra)}
 .ch-nome-visor .texto-sugestao{color:rgb(var(--cor-letra-apagada));text-shadow:-1.5px 2px 2px rgba(var(--cor-relevo-claro),.35)}
 .ch-sabor-resultado{margin:calc(.75 * var(--valor-vh)) 0;text-align:center;color:rgb(var(--cor-letra-apagada));text-shadow:var(--text-shadow-apagado);font-size:95%;line-height:1.5;overflow-wrap:anywhere}

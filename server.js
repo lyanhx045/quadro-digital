@@ -730,8 +730,7 @@ function servirArquivoEstatico(req, res) {
     req.headers['sec-fetch-mode'] === 'navigate' ||
     (caminhoOriginal === '/' && !req.headers['sec-fetch-mode']);
 
-  let urlPath = req.url === '/' ? '/index.html' : req.url;
-  urlPath = urlPath.split('?')[0];
+  let urlPath = caminhoOriginal === '/' ? '/index.html' : caminhoOriginal;
   if(/^\/(?:material|calendario|atividades-proximas|carga-horaria|drives|plataformas|configuracoes)(?:-[a-zA-Z0-9-]+)?\/?$/.test(urlPath))urlPath='/index.html';
 
   if (urlPath === '/robots.txt') {
@@ -791,6 +790,16 @@ function servirArquivoEstatico(req, res) {
     res.writeHead(200, headers);
     res.end(conteudoFinal);
   });
+}
+
+function linkDriveValido(valor) {
+  if (typeof valor !== 'string' || !/^https?:\/\/[^/?#\\]/i.test(valor) || /[\s\\]/.test(valor)) return false;
+  try {
+    const host = new URL(valor).hostname;
+    return !!host && !host.startsWith('.') && !host.includes('..');
+  } catch {
+    return false;
+  }
 }
 
 // Limpa nome do arquivo (sem caminho e sem acentos)
@@ -1218,6 +1227,10 @@ const server = http.createServer(async (req, res) => {
         }
 
         campos.sala_id = sala_id;
+        if (campos.link != null && !linkDriveValido(campos.link)) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ error: 'Endereço de drive inválido.' }));
+        }
 
         // Resolve nome → professor_id se vier o campo "professor" (nome)
         if (campos.professor && !campos.professor_id) {
@@ -1253,6 +1266,10 @@ const server = http.createServer(async (req, res) => {
       try {
         const campos = JSON.parse(body);
         delete campos.sala_id;
+        if (campos.link != null && !linkDriveValido(campos.link)) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ error: 'Endereço de drive inválido.' }));
+        }
 
         // Resolve nome → professor_id se vier o campo "professor" (nome)
         if (campos.professor && !campos.professor_id) {
