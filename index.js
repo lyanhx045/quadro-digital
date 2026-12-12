@@ -5983,11 +5983,13 @@ document.getElementById('botao-ajuda-login').addEventListener('click', () => {
   }, 300);
 });
 
-document.getElementById('botao-ajuda-login-admin').addEventListener('click', () => {
-  fecharModalLogin(false);
+document.getElementById('botao-ajuda-login-admin').addEventListener('click', evento => {
+  modalLogin.classList.remove('aberto');
 
   setTimeout(() => {
-    abrirModalManual('login');
+    abrirModalManual('login', () => {
+      if (!sessao && btnAdd.classList.contains('active')) abrirModalLogin(evento);
+    });
   }, 300);
 });
 
