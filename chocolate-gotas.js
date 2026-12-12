@@ -1,65 +1,93 @@
 // Liquid simulation adapted from the user-provided quadrado.html.
 function prepararGotasChocolate(host) {
- requestAnimationFrame(() => {
-  if (!host.isConnected) return;
-  const card = host.closest('.card-atividade');
-  const id = 'ch-liquido-' + (prepararGotasChocolate.sequencia = (prepararGotasChocolate.sequencia || 0) + 1);
-  host.innerHTML = `<svg class="ch-liquido-svg" aria-hidden="true"><defs>
-   <filter id="${id}" filterUnits="userSpaceOnUse" x="-40" y="-40" color-interpolation-filters="sRGB">
-    <feGaussianBlur stdDeviation="1.6"/>
-    <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 12 -6"/>
-    <feGaussianBlur class="ch-edge-smoothing" stdDeviation="0.3"/>
-   </filter></defs>
-   <g class="ch-liquido" filter="url(#${id})"><rect class="ch-liquido-base"/></g>
-   <g class="ch-respingos"/></svg>`;
-  function updateBox() {
-   const width = card.clientWidth, height = card.clientHeight;
-   if (width !== BOX.right) {
-    const ratio = width / BOX.right;
-    for (const d of drops) {
-     if (d.surface === 'free') continue;
-     d.x *= ratio;
-     if (d.surface === 'top' || d.surface === 'bottom') d.anchor *= ratio;
-    }
-   }
-   BOX.right = width; BOX.bottom = height;
-   const rect = host.querySelector('.ch-liquido-base');
-   rect.setAttribute('width', width); rect.setAttribute('height', height);
-   BOX.corner = Math.min(parseFloat(getComputedStyle(card).borderRadius) || 0, width / 2, height / 2);
-   rect.setAttribute('rx', BOX.corner);
-   host.querySelector('filter').setAttribute('width', width + 80);
-  }
-
-    'use strict';
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-    const BOX = { left: 0, right: card.clientWidth, top: 0, bottom: card.clientHeight, corner: 0 };
+  requestAnimationFrame(() => {
+    if (!host.isConnected) return;
+    const card = host.closest('.card-atividade');
+    // O SVG animado fica isolado das regras e dos observadores do restante da página.
+    const shadow = host.attachShadow({mode: 'open'});
+    shadow.innerHTML = `<svg class="ch-liquido-svg" part="liquido" aria-hidden="true"><defs>
+      <filter id="ch-liquido" filterUnits="userSpaceOnUse" x="-40" y="-40" color-interpolation-filters="sRGB">
+        <feGaussianBlur stdDeviation="1.6"/>
+        <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 12 -6"/>
+        <feGaussianBlur class="ch-edge-smoothing" stdDeviation="0.3"/>
+      </filter></defs>
+      <g class="ch-liquido" filter="url(#ch-liquido)"><rect class="ch-liquido-base"/></g>
+      <g class="ch-respingos"/></svg>`;
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const BOX = { left: 0, right: 0, top: 0, bottom: 0, corner: 0 };
     const PHYSICS = { dt: 1 / 120, gravity: 520, releaseTime: 1.1, maxDrops: 6 };
     const radiusBlend = 1 - Math.exp(-PHYSICS.dt * 14);
     const velocityBlend = 1 - Math.exp(-PHYSICS.dt * 3);
-    const liquid = host.querySelector('.ch-liquido');
+    const liquid = shadow.querySelector('.ch-liquido');
     const svg = liquid.ownerSVGElement;
+    const rect = liquid.querySelector('.ch-liquido-base');
+    const filter = svg.querySelector('filter');
+    const edge = svg.querySelector('.ch-edge-smoothing');
     const activityList = card.closest('#lista-atividades-proximas, #lista-atividades-dia');
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     const drops = [];
     const splashes = [];
-    const splashLayer = host.querySelector('.ch-respingos');
-    // Contêiner externo selecionado no SVG: aqui é o retângulo azul.
-    const container = document.documentElement;
+    const splashLayer = shadow.querySelector('.ch-respingos');
     const pointer = { active: false, x: 0, y: 0 };
-    let collisionWorld = { inverse: null, floor: Infinity, boundary: null, targets: [], pointerRadius: 6 };
+    let collisionWorld = null;
     const random = (min, max) => min + Math.random() * (max - min);
     const clamp = value => Math.max(0, Math.min(1, value));
     let nextBirth = 0;
     let previous = null;
     let accumulator = 0;
     let frameId = null;
+    let visible = false;
+    let filterHeight = 0;
+
+    function fitFilter(floor = 0) {
+      const height = Math.max(BOX.bottom, floor) + 80;
+      if (height === filterHeight) return;
+      filterHeight = height;
+      filter.setAttribute('height', height);
+    }
+
+    function updateBox() {
+      const width = card.clientWidth, height = card.clientHeight;
+      if (!width || !height) return;
+      const radius = parseFloat(getComputedStyle(card).borderRadius) || 0;
+      const matrix = svg.getScreenCTM();
+      const scale = matrix ? Math.hypot(matrix.a, matrix.b) : 0;
+      const firstSize = !BOX.right;
+      if (!firstSize && width !== BOX.right) {
+        const ratio = width / BOX.right;
+        for (const d of drops) {
+          if (d.surface === 'free') continue;
+          d.x *= ratio;
+          if (d.surface === 'top' || d.surface === 'bottom') d.anchor *= ratio;
+        }
+      }
+      // A borda inferior pode se mover entre a simulação e a pintura do card.
+      if (height !== BOX.bottom) {
+        for (const d of drops) {
+          if (d.surface.startsWith('bottom')) d.y += height - BOX.bottom;
+        }
+      }
+      BOX.right = width;
+      BOX.bottom = height;
+      BOX.corner = Math.min(radius, width / 2, height / 2);
+      rect.setAttribute('width', width);
+      rect.setAttribute('height', height);
+      rect.setAttribute('rx', BOX.corner);
+      filter.setAttribute('width', width + 80);
+      fitFilter(collisionWorld?.floor);
+      if (scale > 0) edge.setAttribute('stdDeviation', 0.4 / scale);
+      if (firstSize) {
+        seedDrops();
+        syncPlayback();
+      }
+      draw();
+    }
 
     function ellipse(element, x, y, rx, ry) {
-      element.setAttribute('cx', x);
-      element.setAttribute('cy', y);
-      element.setAttribute('rx', rx);
-      element.setAttribute('ry', ry);
+      element.cx.baseVal.value = x;
+      element.cy.baseVal.value = y;
+      element.rx.baseVal.value = rx;
+      element.ry.baseVal.value = ry;
     }
 
     function createDrop(surface, position, mass = 0.04) {
@@ -172,9 +200,9 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
       }
     }
 
-    function refreshCollisions() {
+    function measureCollisions() {
       const matrix = svg.getScreenCTM();
-      if (!matrix) return;
+      if (!matrix || !(matrix.a * matrix.d - matrix.b * matrix.c)) return null;
       const inverse = matrix.inverse();
       const scale = Math.hypot(matrix.a, matrix.b);
       const toWorld = (x, y) => new DOMPoint(x, y).matrixTransform(inverse);
@@ -201,13 +229,15 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
       const targets = [];
       let candidates;
       if (activityList) {
-        const cards = [...activityList.querySelectorAll('.card-atividade')].filter(element => element.getClientRects().length && getComputedStyle(element).display !== 'none');
         // A → atravessa B → toca C. Os elementos internos de B não colidem.
-        const target = cards[cards.indexOf(card) + 2];
+        let target = card, remaining = 2;
+        while (remaining && (target = target.nextElementSibling)) {
+          if (target.classList.contains('card-atividade') && target.getClientRects().length) remaining--;
+        }
         candidates = target ? [target] : [];
       } else candidates = document.querySelectorAll('div');
       for (const element of candidates) {
-        if (element === container || element.contains(svg) || card.contains(element)) continue;
+        if (element.contains(host) || card.contains(element)) continue;
         const bounds = element.getBoundingClientRect();
         if (!bounds.width || !bounds.height || bounds.bottom <= 0 || bounds.top >= bottom) continue;
         const style = getComputedStyle(element);
@@ -218,10 +248,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
         targets.push({left:start.x, top:start.y, right:end.x, bottom:end.y});
       }
       const floor = toWorld(0, bottom).y;
-      if (floor !== collisionWorld.floor) {
-        host.querySelector('filter').setAttribute('height', Math.max(BOX.bottom + 80, floor + 80));
-      }
-      collisionWorld = {inverse, floor, boundary, targets, pointerRadius:6 / scale};
+      return {inverse, floor, boundary, targets, pointerRadius:6 / scale};
     }
 
     // Swept tests catch thin surfaces even between two simulation steps.
@@ -275,9 +302,6 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
     }
 
     function findImpact(d, x, y) {
-      // Gotas ainda presas, ou no exato passo de desprendimento, não estouram.
-      // Somente gotas já em queda livre podem sofrer os impactos abaixo.
-      if (d.surface !== 'free' || d.released === 0) return null;
       let hit = null;
       const choose = candidate => {
         if (candidate && (!hit || candidate.time < hit.time)) hit = candidate;
@@ -348,7 +372,10 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
       for (let i=drops.length-1;i>=0;i--) {
         const d = drops[i], x = d.x, y = d.y;
         updateDrop(d,dt);
-        const hit = collisionWorld.inverse ? findImpact(d,x,y) : null;
+        if (d.surface !== 'free' || d.released === 0) continue;
+        // Os vários passos da simulação compartilham a geometria deste quadro.
+        collisionWorld ??= measureCollisions();
+        const hit = collisionWorld && findImpact(d,x,y);
         // Um impacto gera uma única explosão e encerra a gota original.
         if (hit) { explode(d,hit); removeDrop(i); }
       }
@@ -366,16 +393,13 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
           }
         }
       }
-      for (let i = drops.length - 1; i >= 0; i--) {
-        if (drops[i].y - drops[i].radius > collisionWorld.floor + 40) removeDrop(i);
-      }
     }
 
     function draw() {
       for (const p of splashes) {
-        p.element.setAttribute('cx',p.x);
-        p.element.setAttribute('cy',p.y);
-        p.element.setAttribute('r',p.radius*Math.sqrt(Math.max(0,1-p.age/p.life)));
+        p.element.cx.baseVal.value = p.x;
+        p.element.cy.baseVal.value = p.y;
+        p.element.r.baseVal.value = p.radius*Math.sqrt(Math.max(0,1-p.age/p.life));
       }
       for (const d of drops) {
         const r = d.radius;
@@ -424,16 +448,26 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
     function animate(now) {
       frameId = null;
       if (!host.isConnected) return;
-      updateBox();
-      refreshCollisions();
       if (previous !== null) accumulator += Math.min((now - previous) / 1000, 0.05);
       previous = now;
+      collisionWorld = null;
+      const advanced = accumulator >= PHYSICS.dt;
       while (accumulator >= PHYSICS.dt) {
         step(PHYSICS.dt);
         accumulator -= PHYSICS.dt;
       }
-      draw();
-      frameId = requestAnimationFrame(animate);
+      if (advanced) {
+        fitFilter(collisionWorld?.floor);
+        draw();
+      }
+      if (visible || falling()) {
+        frameId = requestAnimationFrame(animate);
+      }
+    }
+
+    // Uma gota pode estar visível abaixo de um card que já saiu da lista.
+    function falling() {
+      return splashes.length > 0 || drops.some(d => d.surface === 'free');
     }
 
     function syncPlayback() {
@@ -441,25 +475,26 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
       frameId = null;
       previous = null;
       accumulator = 0;
-      if (!document.hidden && !reducedMotion.matches) frameId = requestAnimationFrame(animate);
+      if (visible && BOX.right && !document.hidden && !reducedMotion.matches) frameId = requestAnimationFrame(animate);
     }
 
-    function smoothEdges() {
-      // Smooth the thresholded liquid contour in screen pixels, including
-      // zoomed and high-density displays, without changing its geometry.
-      const matrix = svg.getScreenCTM();
-      const scale = matrix ? Math.hypot(matrix.a, matrix.b) : 0;
-      if (scale > 0) host.querySelector('.ch-edge-smoothing').setAttribute('stdDeviation', 0.4 / scale);
+    function seedDrops() {
+      for (let i = 0; i < 3; i++) {
+        const surface = i < 2 ? 'top' : 'bottom';
+        const position = i === 0 ? random(BOX.right * .12, BOX.right * .35)
+          : i === 1 ? random(BOX.right * .65, BOX.right * .88) : random(16, BOX.right - 16);
+        createDrop(surface, position, random(0.6, 1.8));
+      }
     }
 
-    updateBox();
-    for (let i = 0; i < 3; i++) {
-      const surface = i < 2 ? 'top' : 'bottom';
-      const position = i === 0 ? random(BOX.right * .12, BOX.right * .35) : i === 1 ? random(BOX.right * .65, BOX.right * .88) : random(16, BOX.right - 16);
-      createDrop(surface, position, random(0.6, 1.8));
-    }
-    const resize = new ResizeObserver(smoothEdges);
-    resize.observe(svg);
+    const resize = new ResizeObserver(updateBox);
+    resize.observe(host);
+    const visibility = new IntersectionObserver(entries => {
+      visible = entries[entries.length - 1].isIntersecting;
+      if (visible && frameId === null) syncPlayback();
+      else if (!visible && !falling()) syncPlayback();
+    }, {rootMargin: '24px', scrollMargin: '24px'});
+    visibility.observe(host);
     document.addEventListener('visibilitychange', syncPlayback);
     reducedMotion.addEventListener('change', syncPlayback);
     const moverPointer = event => {
@@ -469,23 +504,20 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
       pointer.y = event.clientY;
     };
     const sairPointer = () => { pointer.active = false; };
-    document.addEventListener('pointermove', moverPointer, {passive:true});
-    document.documentElement.addEventListener('pointerleave', sairPointer);
-    window.addEventListener('blur', sairPointer);
+    if (!activityList) {
+      document.addEventListener('pointermove', moverPointer, {passive:true});
+      document.documentElement.addEventListener('pointerleave', sairPointer);
+      window.addEventListener('blur', sairPointer);
+    }
     host.pararGotas = () => {
       if (frameId !== null) cancelAnimationFrame(frameId);
       resize.disconnect();
+      visibility.disconnect();
       document.removeEventListener('visibilitychange', syncPlayback);
       reducedMotion.removeEventListener('change', syncPlayback);
       document.removeEventListener('pointermove', moverPointer);
       document.documentElement.removeEventListener('pointerleave', sairPointer);
       window.removeEventListener('blur', sairPointer);
     };
-    updateBox();
-    smoothEdges();
-    refreshCollisions();
-    draw();
-    syncPlayback();
-  
- });
+  });
 }

@@ -1,10 +1,10 @@
-const CACHE = 'quadro-ae912a964168';
+const CACHE = 'quadro-0db3f27915f5';
 
 const ARQUIVOS_OFFLINE = [
-  '/chocolate-atividade.js?v=08e60a540ac4',
-  '/chocolate-atividade.css?v=1947aa485374',
+  '/chocolate-atividade.js?v=e50e1945dbaa',
+  '/chocolate-atividade.css?v=ef7a657c571d',
   '/chocolate-sabores.js?v=8c207904ebca',
-  '/chocolate-gotas.js?v=6b2f02114601',
+  '/chocolate-gotas.js?v=34f1b7d26054',
   '/jiesc-atividade.css?v=f9ac19acb904',
   '/jiesc-atividade.js?v=c1718c1376dc',
   '/minecraft-texturas/tuff.png',

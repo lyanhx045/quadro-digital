@@ -2,6 +2,7 @@
 (() => {
  const especial = texto => typeof texto === 'string' && /!chocolate\b/i.test(texto);
  const ativos = new Map();
+ let listaMudou = false;
  const listas = new WeakMap(), vinculados = new WeakSet(), timers = new WeakMap();
  const formato = formatarTextoDescricao;
  formatarTextoDescricao = texto => formato(typeof texto === 'string' ? _lerChocolate(texto).texto : texto);
@@ -16,6 +17,7 @@
   card.querySelector(':scope > .ch-decor')?.remove();
   card.classList.remove('ch-card','ch-derretido');
   ativos.delete(card);
+  listaMudou = true;
  }
  function aplicar(card, texto) {
   if (!card) return card;
@@ -46,6 +48,7 @@
    const gotas = document.createElement('div');
    gotas.className = 'ch-pingos-fora'; gotas.setAttribute('aria-hidden','true');
    card.prepend(decor); card.append(gotas);
+   listaMudou = true;
    ativos.set(card,gotas); prepararGotasChocolate(gotas);
   }
   return card;
@@ -78,12 +81,64 @@
    if (achou) {frag.append(document.createTextNode(no.textContent.slice(ultimo)));no.replaceWith(frag);}
   }
  }
+ // Em listas com chocolate, poupa as animações contínuas que disputam o mesmo
+ // quadro com as gotas. Ao voltar à tela, cada uma retoma a fase original.
+ const observados = new Map();
+ function retomar(card) {
+  for (const [animacao, inicio] of observados.get(card) || []) {
+   if (animacao.playState === 'paused') animacao.startTime = inicio;
+  }
+  observados.set(card, null);
+ }
+ const visibilidade = new IntersectionObserver(entradas => {
+  for (const {target:card, isIntersecting} of entradas) {
+   if (!observados.has(card)) continue;
+   if (isIntersecting) { retomar(card); continue; }
+   const pausas = [];
+   observados.set(card, pausas);
+   for (const a of card.getAnimations({subtree:true})) {
+    if (a.playState !== 'running' || a.effect?.getTiming().iterations !== Infinity) continue;
+    if (!a.effect.target?.matches('.tag-tipo, .card-pontos-tipo > div')) continue;
+    a.ready.then(() => {
+     if (observados.get(card) !== pausas || a.playState !== 'running' || a.startTime === null) return;
+     pausas.push([a,a.startTime]);
+     a.pause();
+    }, () => {}); // Pode ser cancelada se a lista mudar antes do primeiro quadro.
+   }
+  }
+ }, {scrollMargin:'16px',rootMargin:'16px'});
+
+ function observarListas() {
+  const listasAtivas = new Set();
+  for (const card of ativos.keys()) {
+   const lista = card.closest('#lista-atividades-proximas, #lista-atividades-dia');
+   if (lista) listasAtivas.add(lista);
+  }
+  for (const card of observados.keys()) {
+   if (listasAtivas.has(card.parentElement) && !ativos.has(card)) continue;
+   visibilidade.unobserve(card);
+   retomar(card);
+   observados.delete(card);
+  }
+  for (const lista of listasAtivas) {
+   for (const card of lista.querySelectorAll(':scope > .card-atividade:not(.ch-card)')) {
+    if (observados.has(card)) continue;
+    observados.set(card, null);
+    visibilidade.observe(card);
+   }
+  }
+ }
+
  let frame=0;
- new MutationObserver(() => {
+ new MutationObserver(registros => {
+  if (ativos.size && !listaMudou) {
+   listaMudou = registros.some(r => r.target.id === 'lista-atividades-proximas' || r.target.id === 'lista-atividades-dia');
+  }
   if(frame)return;
   frame=requestAnimationFrame(()=>{
    frame=0;
    for(const card of ativos.keys()) if(!card.isConnected)remover(card);
+   if (listaMudou) { observarListas(); listaMudou=false; }
    document.querySelectorAll('textarea[name="entrada-detalhes"]').forEach(editor);
   });
  }).observe(document.body,{subtree:true,childList:true,characterData:true});
