@@ -1,4 +1,4 @@
-const CACHE = 'quadro-4930a0554d63';
+const CACHE = 'quadro-22e69f208070';
 
 const ARQUIVOS_OFFLINE = [
   '/chocolate-atividade.js?v=08e60a540ac4',
