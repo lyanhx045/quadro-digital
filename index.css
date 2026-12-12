@@ -19,7 +19,6 @@
   /* ----- Dimensões ----- */
   --valor-vh: calc(7.1px * (0.8 + 0.2 * var(--escala-altura-interface)));
   --width-li: 350px;
-  --ul-height: 0px;
   --h-material: 115px;
   --gap-material: calc(1.75 * var(--valor-vh));
   --step-material: calc(var(--h-material) + var(--gap-material));
@@ -2070,18 +2069,39 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
   caret-color: rgb(var(--cor-letra));
 }
 
+/* O formulário fica dentro da altura disponível, sem rolar toda a página ao remover um anexo. */
+.conteudo-tipo:has(#formu-all) { height: 100%; }
+
 #formu-all {
+  --width-li: min(350px, (100vw - 10px) / var(--escala-altura-interface));
   display: grid;
   grid-template-columns: var(--width-li);
   justify-content: center;
 }
 
-#formu ul {
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: calc(0.75 * var(--valor-vh));
+/* Um único progresso reversível coordena os campos, o editor e as setas. */
+@property --expansao-descricao {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
 }
+
+#lista-campos-formulario {
+  --expansao-descricao: 0;
+  --altura-descricao: calc(20 * var(--valor-vh));
+  --transicao-descricao: .38s cubic-bezier(.38, .02, .28, 1);
+  transition: --expansao-descricao var(--transicao-descricao);
+  --altura-anexos: calc(13.5 * var(--valor-vh));
+  list-style: none;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  /* A linha reservada à descrição mantém o envio no lugar, mesmo ao expandir. */
+  grid-template-rows: [inicio] repeat(5, auto) var(--altura-descricao) [envio] auto;
+  gap: calc(.75 * var(--valor-vh));
+}
+
+#secao-envio { grid-row: envio; }
 
 #lista-campos-formulario li {
   position: relative;
@@ -2726,21 +2746,29 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
 
 
 /* ===== CAMPO: DESCRIÇÃO ===== */
-.bloco-descricao {
-  position: relative;
-  height: calc(20 * var(--valor-vh));
-  transition: all 0.35s;
+#lista-campos-formulario.descricao-expandida { --expansao-descricao: 1; }
+
+/* A borda do editor cobre as linhas sem deslocá-las. */
+#lista-campos-formulario .campo-local { --ordem-saida: 0; }
+#lista-campos-formulario .campo-data  { --ordem-saida: 1; }
+#lista-campos-formulario .campo-tipo  { --ordem-saida: 2; }
+#lista-campos-formulario .campo-prof  { --ordem-saida: 3; }
+#lista-campos-formulario .campo-area  { --ordem-saida: 4; }
+
+#lista-campos-formulario > li:not(.bloco-descricao, #secao-envio) {
+  --saida: clamp(0, 6 * var(--expansao-descricao) - var(--ordem-saida), 1);
+  opacity: calc(1 - var(--saida));
+  transition: background-color .3s, border-color .3s, outline-color .3s, box-shadow .3s, --mistura-evento .35s ease;
+}
+
+#lista-campos-formulario .bloco-descricao {
+  position: absolute;
+  grid-row: inicio / envio;
+  inset: auto 0 0;
+  height: calc(var(--altura-descricao) + (100% - var(--altura-descricao)) * var(--expansao-descricao));
+  overflow: clip;
+  transition: opacity .3s;
   z-index: 9;
-  display: none;
-}
-
-.bloco-descricao[style*="opacity: 1"] {
-  display: block;
-}
-
-#lista-campos-formulario:has(#botao-expandir.ativo) .bloco-descricao {
-  height: calc(calc(20 * var(--valor-vh)) + calc(9.25 * var(--valor-vh)) + (calc(6.5 * var(--valor-vh)) * 4) + (calc(0.75 * var(--valor-vh)) * 5));
-  transform: translate(0);
 }
 
 #entrada-titulo {
@@ -2774,42 +2802,41 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
 
 #container-detalhes {
   position: absolute;
-  top: calc(calc(4.75 * var(--valor-vh)) + var(--valor-vh) + var(--valor-vh));
-  right: var(--valor-vh);
-  width: calc(100% - calc(2 * var(--valor-vh)));
-  height: calc(calc(20 * var(--valor-vh)) - calc(4.75 * var(--valor-vh)) - var(--valor-vh) - var(--valor-vh) - var(--valor-vh));
-  transition: all 0.35s;
-}
-
-#lista-campos-formulario:has(#botao-expandir.ativo) #container-detalhes {
-  height: calc(100% - calc(4.75 * var(--valor-vh)) - var(--valor-vh) - var(--valor-vh) - var(--valor-vh));
-}
-
-#lista-campos-formulario:has(#botao-expandir.ativo) #container-detalhes.tem-arquivos {
-  height: calc(100% - calc(13.5 * var(--valor-vh)) - calc(4.75 * var(--valor-vh)) - var(--valor-vh) - var(--valor-vh) - var(--valor-vh) - var(--valor-vh));
-}
-
-.preview-detalhes,
-#entrada-detalhes {
-  height: 100%;
-  width: 100%;
+  inset: calc(6.75 * var(--valor-vh)) var(--valor-vh) var(--valor-vh);
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   border-radius: 20.5px;
-  padding: 15px;
-  font-size: 100%;
-  border: none;
-  outline: none;
-}
-
-#entrada-detalhes {
   background: rgba(var(--cor-letra-apagada), 0.075);
   box-shadow:
     inset -3px -3px 6px rgba(var(--cor-inset-claro), 0.075),
     inset  3px  3px 6px rgba(var(--cor-inset-escuro), 0.05);
+  /* Reserva o rodapé sem mudar a largura das linhas de texto. */
+  padding-bottom: calc(6 * var(--valor-vh) * var(--expansao-descricao));
+  transition: bottom var(--transicao-descricao);
+}
+
+#container-detalhes.tem-arquivos {
+  bottom: calc(var(--altura-anexos) + 2 * var(--valor-vh));
+}
+
+.preview-detalhes,
+#entrada-detalhes {
+  grid-area: 1 / 1;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  width: 100%;
+  scrollbar-gutter: stable;
+  border-radius: 20.5px;
+  padding: min(15px, 2.25 * var(--valor-vh)) 15px calc((6 - 5.25 * var(--expansao-descricao)) * var(--valor-vh));
+  font-size: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  transition: none;
 }
 
 .preview-detalhes {
-  position: absolute;
-  inset: 0;
   color: rgb(var(--cor-letra));
   text-shadow: var(--text-shadow-letra);
   overflow-y: auto;
@@ -2897,10 +2924,9 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
 #botoes-descricao {
   height: calc(5 * var(--valor-vh));
   display: flex;
-  justify-self: flex-end;
   gap: var(--valor-vh);
-  position: relative;
-  bottom: calc(6.5 * var(--valor-vh));
+  position: absolute;
+  bottom: var(--valor-vh);
   right: var(--valor-vh);
   z-index: 6;
 }
@@ -2958,6 +2984,8 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
 
 #lista-campos-formulario.mais-descricao #botao-remover-descricao {
   display: flex;
+  /* Mantém o SVG na mesma camada ao terminar a entrada. */
+  will-change: transform;
 }
 
 #lista-campos-formulario.mais-descricao #botao-remover-descricao svg {
@@ -2976,12 +3004,8 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
 
 /* Botão expandir */
 #botao-expandir {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  grid-template-rows: repeat(2, 1fr);
-  justify-items: center;
-  align-items: center;
-  padding: calc(0.75 * var(--valor-vh));
+  transition: box-shadow var(--transicao-descricao);
+  padding: 0;
 }
 
 #botao-expandir.ativo {
@@ -2994,48 +3018,32 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
 }
 
 #botao-expandir svg {
-  width: calc(1.785 * var(--valor-vh));
-  height: calc(1.785 * var(--valor-vh));
+  width: calc(3.2 * var(--valor-vh));
+  height: calc(3.2 * var(--valor-vh));
   stroke: rgb(var(--cor-letra-apagada));
+  stroke-width: 1.8;
   filter: url(#cutout);
-  fill: none;
-  stroke-width: 3;
-  transition: all 0.4s;
+  transition: stroke var(--transicao-descricao);
 }
 
-.icone-seta-inferior { transform: translate(0px, 0px); }
-.icone-seta-superior { transform: translate(0px, 0px); }
-
-#botao-expandir svg:nth-child(1) { grid-column: 1; grid-row: 2; }
-#botao-expandir svg:nth-child(2) { grid-column: 2; grid-row: 1; }
-
-#botao-expandir:hover .icone-seta-inferior { animation: seta-inferior 1.3s linear infinite; }
-#botao-expandir:hover .icone-seta-superior { animation: seta-superior 1.3s linear infinite; }
-
-@keyframes seta-inferior {
-  0%   { transform: translate(0, 0); }
-  11%  { transform: translate(calc(-0.15 * var(--valor-vh)),  calc(0.15 * var(--valor-vh))); }
-  22%  { transform: translate( calc(0.25 * var(--valor-vh)), calc(-0.25 * var(--valor-vh))); }
-  33%  { transform: translate(calc(-0.15 * var(--valor-vh)),  calc(0.15 * var(--valor-vh))); }
-  44%  { transform: translate( calc(0.25 * var(--valor-vh)), calc(-0.25 * var(--valor-vh))); }
-  55%  { transform: translate(calc(-0.15 * var(--valor-vh)),  calc(0.15 * var(--valor-vh))); }
-  66%  { transform: translate(0, 0); }
-  100% { transform: translate(0, 0); }
+/* As duas setas compartilham o mesmo desenho, espelhado pelo grupo no SVG. */
+#botao-expandir path {
+  transform-box: fill-box;
+  transform-origin: center;
+  translate: calc(-28% * var(--expansao-descricao)) calc(28% * var(--expansao-descricao));
+  rotate: calc(180deg * var(--expansao-descricao));
+  transition: none;
 }
 
-@keyframes seta-superior {
-  0%   { transform: translate(0, 0); }
-  11%  { transform: translate( calc(0.15 * var(--valor-vh)), calc(-0.15 * var(--valor-vh))); }
-  22%  { transform: translate(calc(-0.25 * var(--valor-vh)),  calc(0.25 * var(--valor-vh))); }
-  33%  { transform: translate( calc(0.15 * var(--valor-vh)), calc(-0.15 * var(--valor-vh))); }
-  44%  { transform: translate(calc(-0.25 * var(--valor-vh)),  calc(0.25 * var(--valor-vh))); }
-  55%  { transform: translate( calc(0.15 * var(--valor-vh)), calc(-0.15 * var(--valor-vh))); }
-  66%  { transform: translate(0, 0); }
-  100% { transform: translate(0, 0); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  #botao-expandir:not(.ativo):hover path { animation: setas-expandir 1.3s linear infinite; }
 }
 
-#botao-expandir.ativo .icone-seta-superior { transform: translate(calc(-1.5 * var(--valor-vh)),  calc(1.5 * var(--valor-vh))); animation: none; }
-#botao-expandir.ativo .icone-seta-inferior { transform: translate( calc(1.5 * var(--valor-vh)), calc(-1.5 * var(--valor-vh))); animation: none; }
+@keyframes setas-expandir {
+  0%, 66%, 100% { transform: translate(0, 0); }
+  11%, 33%, 55% { transform: translate(18%, -18%); }
+  22%, 44% { transform: translate(-28%, 28%); }
+}
 
 /* Botão anexar arquivo */
 #botao-anexar-arquivo svg {
@@ -3078,21 +3086,18 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
   filter: url(#filtro-relevo-seta);
 }
 
-/* bloco-descricao: display controlado via JS — não setar visibility/display aqui */
-/* O margin-top negativo sobe o bloco quando o expandir está ativo */
-#lista-campos-formulario:has(#botao-expandir.ativo) .bloco-descricao {
-  margin-top: calc(((var(--ul-height) - calc(26 * var(--valor-vh))) * -1) + 2px);
+@media (prefers-reduced-motion: reduce) {
+  #lista-campos-formulario {
+    --transicao-descricao: 0s;
+  }
+  #lista-campos-formulario li,
+  #lista-campos-formulario #botao-expandir,
+  #lista-campos-formulario #botao-expandir svg,
+  #lista-campos-formulario .arquivo-preview {
+    animation: none !important;
+    transition: none !important;
+  }
 }
-
-#lista-campos-formulario:has(#botao-expandir.ativo) .campo-prof,
-#lista-campos-formulario:has(#botao-expandir.ativo) .campo-tipo,
-#lista-campos-formulario:has(#botao-expandir.ativo) .campo-data,
-#lista-campos-formulario:has(#botao-expandir.ativo) .campo-area,
-#lista-campos-formulario:has(#botao-expandir.ativo) .campo-local {
-  animation: none;
-  box-shadow: none;
-}
-
 
 /* ===== ARQUIVOS ANEXADOS (formulário) ===== */
 .arquivos-anexados {
@@ -3100,13 +3105,21 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
   bottom: var(--valor-vh);
   left: var(--valor-vh);
   width: calc(100% - calc(2 * var(--valor-vh)));
-  height: calc(13.5 * var(--valor-vh));
+  height: var(--altura-anexos);
+  transform: translateY(calc(100% + 2 * var(--valor-vh)));
+  opacity: 0;
+  transition: transform var(--transicao-descricao), opacity var(--transicao-descricao);
   display: flex;
   gap: 10px;
   padding: 0px;
   overflow-x: auto;
   overflow-y: hidden;
   border-radius: 15px;
+}
+
+#container-detalhes.tem-arquivos + .arquivos-anexados {
+  transform: translateY(0);
+  opacity: 1;
 }
 
 .arquivos-anexados:empty {
@@ -5747,6 +5760,11 @@ li.erro-envio #entrada-link + .preview-link {
   width: 100%;
 }
 
+/* A prévia entra junto com o modal. */
+#manual-card-preview {
+  animation: none;
+}
+
 #manual-card-preview .card-detalhes {
   align-items: flex-start !important;
   overflow-x: hidden !important;
@@ -7326,7 +7344,7 @@ body:has(#guia-sala) #modal-manual-overlay .manual-config-item-notificacoes {
   .campo-area #deslizador-trilha::after,
   .campo-area #texto-materia { animation: none; }
 }
-.campo-area { transition: all .3s ease, --mistura-evento .35s ease !important; }
+
 /* Anima a posição por variável para preservar o movimento sob os fundos !important. */
 @property --posicao-faixa-evento {
   syntax: '<percentage>';

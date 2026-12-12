@@ -1,4 +1,4 @@
-const CACHE = 'quadro-e54a7f63e801';
+const CACHE = 'quadro-ae912a964168';
 
 const ARQUIVOS_OFFLINE = [
   '/chocolate-atividade.js?v=08e60a540ac4',
@@ -37,8 +37,8 @@ const ARQUIVOS_OFFLINE = [
   '/horario-professores.css?v=92a3724765f9',
   '/horario-professores.js?v=92a3724765f9',
   '/index.html',
-  '/index.css?v=e69471895c6e',
-  '/index.js?v=23d51617f441',
+  '/index.css?v=fc9660634871',
+  '/index.js?v=0327ecacfc6a',
   '/manifest.json',
   '/icons/notificacao-192.png',
   '/anexos-guia/conteudo.pptx',

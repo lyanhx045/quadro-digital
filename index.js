@@ -4104,14 +4104,14 @@ const _htmlFormulario = `
             </label>
             <button type="button" id="botao-expandir" aria-label="Expandir detalhes">
               <input type="hidden" id="marcador-tem-anexo" name="marcador-tem-anexo" value="0">
-              <svg class="icone-seta-superior" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M7 17l10-10"/><path d="M17 17V7H7"/>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <g transform="translate(18 6)">
+                  <path d="M-3 3 3-3 M-3-3H3V3"/>
+                </g>
+                <g transform="translate(6 18) rotate(180)">
+                  <path d="M-3 3 3-3 M-3-3H3V3"/>
+                </g>
               </svg>
-              <span></span>
-              <svg class="icone-seta-inferior" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M17 7L7 17"/><path d="M7 7v10h10"/>
-              </svg>
-              <span></span>
             </button>
           </div>
         </div>
@@ -4489,28 +4489,49 @@ function _inicializarLogicaFormulario(itemEdicao) {
       });
     }
 
+    const lista = document.getElementById('lista-campos-formulario');
+    const campos = lista.querySelectorAll(':scope > li:not(.bloco-descricao, #secao-envio)');
+
+    // Ao redimensionar, mantenha o fim do texto à vista se a leitura já estava lá.
+    const seguirFim = new WeakSet();
+    const rolagemDetalhes = new ResizeObserver(entradas => {
+      for (const { target: campo } of entradas) {
+        if (!campo.clientHeight) continue;
+        if (seguirFim.has(campo)) campo.scrollTop = campo.scrollHeight;
+        campo.nextElementSibling.scrollTop = campo.scrollTop;
+      }
+    });
+
     function atualizarExibicao() {
-      const descs = document.querySelectorAll('.bloco-descricao');
-      descs.forEach(desc => {
-        const idx = parseInt(desc.dataset.indice);
+      const expandida = state.userWantsExpanded;
+      lista.classList.toggle('descricao-expandida', expandida);
+      campos.forEach(campo => { campo.inert = expandida; });
+      lista.querySelectorAll('.bloco-descricao').forEach(desc => {
+        const idx = Number(desc.dataset.indice);
         const ativa = idx === state.currentIndex;
-        const temArq = state.arquivos[idx]?.length > 0;
-        const cdContainer = desc.querySelector('#container-detalhes');
+        const aberta = ativa && expandida;
+        const mostrarArquivos = aberta && state.arquivos[idx]?.length > 0;
         const areaArq = desc.querySelector('#painel-arquivos-anexados');
         const btnExp = desc.querySelector('#botao-expandir');
-        btnExp.setAttribute('aria-expanded', String(ativa && state.userWantsExpanded));
-        btnExp.setAttribute('aria-label', ativa && state.userWantsExpanded ? 'Recolher detalhes' : 'Expandir detalhes');
-        atualizarEstadoBotaoAnexo(desc, idx);
-        desc.style.opacity = ativa ? '1' : '0';
-        desc.style.pointerEvents = ativa ? 'auto' : 'none';
+        const caixa = desc.querySelector('#container-detalhes');
+        if (ativa && (btnExp.classList.contains('ativo') !== aberta ||
+                      caixa.classList.contains('tem-arquivos') !== mostrarArquivos)) {
+          const campo = desc.querySelector('#entrada-detalhes');
+          const falta = campo.scrollHeight - campo.clientHeight - campo.scrollTop;
+          const ultimo = document.activeElement === campo && campo.selectionEnd === campo.value.length;
+          if ((campo.scrollTop > 0 || ultimo) && falta <= parseFloat(getComputedStyle(campo).paddingBottom) + 2) {
+            seguirFim.add(campo);
+          } else seguirFim.delete(campo);
+        }
+        btnExp.setAttribute('aria-expanded', String(aberta));
+        btnExp.setAttribute('aria-label', aberta ? 'Recolher detalhes' : 'Expandir detalhes');
+        btnExp.classList.toggle('ativo', aberta);
         desc.style.display = ativa ? 'block' : 'none';
-        if (ativa) {
-          if (state.userWantsExpanded) {
-            btnExp.classList.add('ativo');
-            if (temArq) { cdContainer.classList.add('tem-arquivos'); renderizarArquivos(idx, areaArq); }
-            else { cdContainer.classList.remove('tem-arquivos'); areaArq.innerHTML = ''; }
-          } else { btnExp.classList.remove('ativo'); cdContainer.classList.remove('tem-arquivos'); areaArq.innerHTML = ''; }
-        } else { btnExp.classList.remove('ativo'); }
+        caixa.classList.toggle('tem-arquivos', mostrarArquivos);
+        if (!ativa) return;
+        atualizarEstadoBotaoAnexo(desc, idx);
+        areaArq.inert = !mostrarArquivos;
+        if (areaArq.childElementCount !== state.arquivos[idx].length) renderizarArquivos(idx, areaArq);
       });
       atualizarBotoes();
     }
@@ -4529,14 +4550,17 @@ function _inicializarLogicaFormulario(itemEdicao) {
     }
 
     function atualizarRotulos() {
-      const descs = document.querySelectorAll('.bloco-descricao');
-      const total = descs.length;
-      descs.forEach((d, i) => { const l = d.querySelector('.nome-campo'); if (l) l.textContent = total === 1 ? 'Descrição:' : `Descrição ${i+1}:`; });
+      const total = state.descricoes.length;
+      lista.querySelectorAll('.bloco-descricao').forEach(desc => {
+        const pos = state.descricoes.indexOf(Number(desc.dataset.indice));
+        if (pos < 0) return;
+        const rotulo = desc.querySelector('.nome-campo');
+        rotulo.textContent = total === 1 ? 'Descrição:' : `Descrição ${pos + 1}:`;
+      });
     }
 
     function atualizarQuantidade() {
-      const lista = document.getElementById('lista-campos-formulario');
-      lista.classList.toggle('mais-descricao', document.querySelectorAll('.bloco-descricao').length > 1);
+      lista.classList.toggle('mais-descricao', state.descricoes.length > 1);
     }
 
     function vincularEventos(descEl, idx) {
@@ -4564,12 +4588,20 @@ function _inicializarLogicaFormulario(itemEdicao) {
 
       if (inpTit) inpTit.addEventListener('input', () => atualizarEstadoBotaoAnexo(descEl, idx));
       if (inpDet) {
+        rolagemDetalhes.observe(inpDet);
         inpDet.addEventListener('input', () => { atualizarEstadoBotaoAnexo(descEl, idx); atualizarEspelho(); });
         inpDet.addEventListener('scroll', () => { if (prevDet) { prevDet.scrollTop = inpDet.scrollTop; prevDet.scrollLeft = inpDet.scrollLeft; } });
         atualizarEspelho();
       }
 
-      btnExp.addEventListener('click', e => { e.preventDefault(); state.userWantsExpanded = !state.userWantsExpanded; atualizarExibicao(); });
+      // Um toque no controle não tira o foco do campo nem fecha o teclado.
+      btnExp.addEventListener('pointerdown', e => {
+        if (document.activeElement === inpDet || document.activeElement === inpTit) e.preventDefault();
+      });
+      btnExp.addEventListener('click', () => {
+        state.userWantsExpanded = !state.userWantsExpanded;
+        atualizarExibicao();
+      });
 
       inputArq.addEventListener('change', function(e) {
         const novos = Array.from(e.target.files);
@@ -4594,6 +4626,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
     function removerDescricao(idx, el) {
       if (state.descricoes.length <= 1) return;
       state.descricoes = state.descricoes.filter(id => id !== idx);
+      rolagemDetalhes.unobserve(el.querySelector('#entrada-detalhes'));
       delete state.arquivos[idx];
       if (state.currentIndex === idx) {
         const rest = state.descricoes.slice().sort((a,b) => a-b);
@@ -4606,32 +4639,40 @@ function _inicializarLogicaFormulario(itemEdicao) {
       }, 300);
     }
 
-    function adicionarDescricao(template) {
+    function adicionarDescricao() {
       if (state.descricoes.length >= state.maxDescricoes) return;
-      const novoIdx = Math.max(...state.descricoes) + 1;
-      const nova = template.cloneNode(true);
+      const novoIdx = proximoIndice++;
+      const nova = modeloDescricao.cloneNode(true);
       nova.dataset.indice = novoIdx;
-      nova.querySelectorAll('input, textarea').forEach(i => i.value = '');
-      const prev = nova.querySelector('.preview-detalhes'); if (prev) prev.innerHTML = '';
-      const arq = nova.querySelector('#painel-arquivos-anexados'); if (arq) arq.innerHTML = '';
       state.descricoes.push(novoIdx);
       state.arquivos[novoIdx] = [];
-      const lista = document.getElementById('lista-campos-formulario');
       lista.insertBefore(nova, document.getElementById('secao-envio'));
       atualizarQuantidade(); vincularEventos(nova, novoIdx); atualizarRotulos();
-      state.currentIndex = novoIdx; atualizarExibicao();
+      state.currentIndex = novoIdx;
+      atualizarExibicao();
+
+      // A lixeira entra apenas na passagem de uma para duas descrições.
+      if (state.descricoes.length === 2 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        nova.querySelector('#botao-remover-descricao').animate(
+          [{ transform: 'scale(0)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }],
+          { duration: 500, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' }
+        );
+      }
       document.dispatchEvent(new CustomEvent('formstate-changed'));
     }
 
-    const primeiraDesc = document.querySelector('.bloco-descricao');
+    const primeiraDesc = lista.querySelector('.bloco-descricao');
     if (!primeiraDesc) return;
+    // Guarde o bloco vazio antes da edição e das animações de remoção.
+    const modeloDescricao = primeiraDesc.cloneNode(true);
+    let proximoIndice = 1;
     primeiraDesc.dataset.indice = 0;
 
     const btnAdd = document.getElementById('botao-adicionar-descricao');
     const btnAnt = document.getElementById('botao-descricao-anterior');
     const btnSeg = document.getElementById('botao-descricao-seguinte');
 
-    if (btnAdd) btnAdd.addEventListener('click', e => { e.preventDefault(); adicionarDescricao(primeiraDesc); });
+    if (btnAdd) btnAdd.addEventListener('click', adicionarDescricao);
     if (btnAnt) btnAnt.addEventListener('click', e => {
       e.preventDefault();
       const idxs = state.descricoes.slice().sort((a,b) => a-b);
@@ -4802,6 +4843,11 @@ function _inicializarLogicaFormulario(itemEdicao) {
           state.avisar('ano inválido', 'Para adicionar uma atividade, use o ano de ' + hoje.getFullYear() + '.');
         }
         ok = false;
+      }
+      // Se o erro estiver nos campos cobertos, mostre-os para correção.
+      if (!ok && state.userWantsExpanded) {
+        state.userWantsExpanded = false;
+        state.atualizarExibicao();
       }
       document.querySelectorAll('.bloco-descricao').forEach(secao => {
         const t = secao.querySelector('#entrada-titulo');
@@ -5060,10 +5106,6 @@ function _inicializarLogicaFormulario(itemEdicao) {
     });
   }
 
-  // ── Ajuste de altura ao carregar ──────────────────────
-  const ul = document.querySelector('ul');
-  if (ul) document.documentElement.style.setProperty('--ul-height', `${ul.offsetHeight}px`);
-
   const menuExterno = document.getElementById('menu-externo');
   if (menuExterno) {
     menuExterno.style.opacity = '0';
@@ -5072,16 +5114,6 @@ function _inicializarLogicaFormulario(itemEdicao) {
     setTimeout(() => { menuExterno.style.opacity = '1'; menuExterno.style.transform = 'translateY(0)'; }, 100);
   }
 
-  let _ulResizeTimer = null;
-  const observer = new ResizeObserver(() => {
-    if (_ulResizeTimer) return;
-    _ulResizeTimer = requestAnimationFrame(() => {
-      _ulResizeTimer = null;
-      const ul2 = document.querySelector('ul');
-      if (ul2) document.documentElement.style.setProperty('--ul-height', `${ul2.offsetHeight}px`);
-    });
-  });
-  observer.observe(document.body);
 }
 
 
@@ -5408,6 +5440,17 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
    ══════════════════════════════════════════════════════════ */
 
 let _modalManualEl = null;
+let _eventosManual = null;
+
+function _removerModalManual(overlay) {
+  if (!overlay) return;
+  if (_modalManualEl === overlay) {
+    _eventosManual?.abort();
+    _eventosManual = null;
+    _modalManualEl = null;
+  }
+  overlay.remove();
+}
 
 // ── Utilitário: data atual em pt-BR ("2 de maio") ────────
 function _dataAtualFormatada() {
@@ -5655,7 +5698,7 @@ function _htmlConteudoManual(abaId) {
     </li>`;
 }
 
-function _vincularPreviaManual(overlay) {
+function _vincularPreviaManual(overlay, signal) {
   const card       = overlay.querySelector('#manual-card-preview');
   const tagEl      = overlay.querySelector('#manual-preview-tag');
   const areaEl     = overlay.querySelector('#manual-preview-area');
@@ -5796,25 +5839,11 @@ function _vincularPreviaManual(overlay) {
   const obs = new MutationObserver(lerCampos);
   obs.observe(alvoObservar, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['value'] });
 
-  // Escuta input diretamente (MutationObserver não captura <input> value via teclado)
-  function onInput() { lerCampos(); }
-  alvoObservar.addEventListener('input', onInput);
-  alvoObservar.addEventListener('change', onInput);
-
-  // Atualiza prévia quando o usuário navega entre descrições (muda currentIndex)
-  function onStateChanged() { lerCampos(); }
-  document.addEventListener('formstate-changed', onStateChanged);
-
-  // Limpa ao fechar o modal
-  const btnFechar = overlay.querySelector('#botao-fechar-manual');
-  const limpar = () => {
-    obs.disconnect();
-    alvoObservar.removeEventListener('input', onInput);
-    alvoObservar.removeEventListener('change', onInput);
-    document.removeEventListener('formstate-changed', onStateChanged);
-  };
-  if (btnFechar) btnFechar.addEventListener('click', limpar, { once: true });
-  overlay.addEventListener('click', e => { if (e.target === overlay) limpar(); }, { once: true });
+  // A prévia só acompanha o formulário enquanto o modal estiver aberto.
+  signal.addEventListener('abort', () => obs.disconnect(), { once: true });
+  alvoObservar.addEventListener('input', lerCampos, { signal });
+  alvoObservar.addEventListener('change', lerCampos, { signal });
+  document.addEventListener('formstate-changed', lerCampos, { signal });
 
   // Botão do título: abre/fecha detalhes igual ao card real
   if (tituloEl) {
@@ -5825,10 +5854,7 @@ function _vincularPreviaManual(overlay) {
 }
 
 function abrirModalManual(abaId, aoFechar) {
-    if (_modalManualEl) {
-    _modalManualEl.remove();
-    _modalManualEl = null;
-  }
+  _removerModalManual(_modalManualEl);
 
   if (!abaId) {
     const btnAtivo = document.querySelector('.nav-btn.active');
@@ -5859,6 +5885,8 @@ function abrirModalManual(abaId, aoFechar) {
     </div>
   `;
 
+  const eventos = new AbortController();
+  _eventosManual = eventos;
   _modalManualEl = wrapper.firstElementChild;
   document.body.appendChild(_modalManualEl);
 
@@ -5867,7 +5895,7 @@ function abrirModalManual(abaId, aoFechar) {
   }
 
   if (abaId === 'botao-navbar-adicionar') {
-    _vincularPreviaManual(_modalManualEl);
+    _vincularPreviaManual(_modalManualEl, eventos.signal);
   }
 
   if (abaId === 'bnt-proximo') {
@@ -5919,15 +5947,14 @@ function abrirModalManual(abaId, aoFechar) {
   const overlay = _modalManualEl;
   const fechar = () => {
     if (_modalManualEl !== overlay || overlay.classList.contains('saindo')) return;
-    document.removeEventListener('keydown', _escManual);
+    eventos.abort();
     const card = overlay.querySelector('.modal-manual');
 
     overlay.classList.add('saindo');
     if (card) card.classList.add('saindo');
 
     setTimeout(() => {
-      if (overlay.parentNode) overlay.remove();
-      if (_modalManualEl === overlay) _modalManualEl = null;
+      _removerModalManual(overlay);
 
       if (typeof aoFechar === 'function') {
         aoFechar();
@@ -5947,7 +5974,7 @@ function abrirModalManual(abaId, aoFechar) {
     if (e.key === 'Escape' && _modalManualEl === overlay) fechar();
   };
 
-  document.addEventListener('keydown', _escManual);
+  document.addEventListener('keydown', _escManual, { signal: eventos.signal });
 }
 
 /* ══════════════════════════════════════════════════════════
@@ -7804,9 +7831,7 @@ const guiaSala = (() => {
 
   function fecharDemonstracao() {
     if (atual?.manualGuia) {
-      const manual = atual.manualGuia;
-      manual.remove();
-      if (_modalManualEl === manual) _modalManualEl = null;
+      _removerModalManual(atual.manualGuia);
       atual.manualGuia = null;
     }
     if (buscar('#painel-tarefas-dia:not(.oculto)')) fecharPainelDia();
@@ -8872,8 +8897,7 @@ const guiaSala = (() => {
     if (restaurar && getComputedStyle(estado.cartao).visibility !== 'hidden') await animarModalGuia(estado, false);
     estado.animacaoModal?.cancel();
     if (estado.manualGuia) {
-      estado.manualGuia.remove();
-      if (_modalManualEl === estado.manualGuia) _modalManualEl = null;
+      _removerModalManual(estado.manualGuia);
       estado.manualGuia = null;
     }
     todosDados = todosDados.filter(item => item.id !== estado.atividadeGuia?.id);
