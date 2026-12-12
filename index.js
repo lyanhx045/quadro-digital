@@ -1876,140 +1876,6 @@ atualizarFavicon();
   campoCod.addEventListener('focus', limparErroSala);
 })();
 
-
-
-(function inicializarIndicadorCristal() {
-  const BASE = 200;
-  const dpr  = window.devicePixelRatio || 2;
-
-  const canvas = document.getElementById('canvas-indicador');
-  const indicatorEl = document.getElementById('indicator');
-  const logico = indicatorEl.offsetWidth || 52.5;
-  canvas.width  = Math.round(logico * dpr);
-  canvas.height = Math.round(logico * dpr);
-  const ctx = canvas.getContext('2d');
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-
-  const off = document.createElement('canvas');
-  off.width  = BASE;
-  off.height = BASE;
-  const offCtx = off.getContext('2d');
-
-  const _estiloRaiz = getComputedStyle(document.documentElement);
-  // Arrays mutáveis — atualizados por atualizarCorCristal()
-  let escuro = _estiloRaiz.getPropertyValue('--cor-principal-escuro').trim().split(',').map(Number);
-  let claro  = _estiloRaiz.getPropertyValue('--cor-principal-claro' ).trim().split(',').map(Number);
-  let fundo  = _estiloRaiz.getPropertyValue('--cor-cinza-fundo').trim().split(',').map(Number);
-
-  // Transição suave de cor: interpola do atual para o alvo ao longo de ~600ms
-  let _escuroAlvo = escuro.slice();
-  let _claroAlvo  = claro.slice();
-  let _escuroOrig = escuro.slice();
-  let _claroOrig  = claro.slice();
-  let _transicaoT  = 1; // 1 = parado (já chegou)
-  const _TRANS_DUR = 600; // ms
-  let _transicaoStart = 0;
-
-  // Exposto globalmente para selecionarCor() chamar
-  window.atualizarCorCristal = function(novoEscuro, novoClaro) {
-    _escuroOrig = [escuro[0], escuro[1], escuro[2]];
-    _claroOrig  = [claro[0],  claro[1],  claro[2] ];
-    _escuroAlvo = novoEscuro.slice();
-    _claroAlvo  = novoClaro.slice();
-    _transicaoStart = performance.now();
-    _transicaoT = 0;
-    // Atualiza o fundo com a nova cor clara (leitura pontual, não constante)
-    fundo = novoClaro.slice();
-  };
-
-  let t = 0, angle = 0;
-
-  function gerarRuidoCristal(x, y, t) {
-    return Math.sin(x * 0.04 + t) * Math.cos(y * 0.03 + t * 0.7) * 0.5
-         + Math.sin(x * 0.02 + y * 0.025 + t * 1.3) * 0.3
-         + Math.cos(x * 0.05 - y * 0.02  + t * 0.9) * 0.2;
-  }
-
-  function suavizarTransicaoCor(v) {
-    return 1 / (1 + Math.exp(-7 * (v - 0.5)));
-  }
-
-  function _easeInOut(t) { return t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2,2)/2; }
-
-  function desenharCristal() {
-    // Atualiza interpolação de cor se transição em andamento
-    if (_transicaoT < 1) {
-      const prog = Math.min((performance.now() - _transicaoStart) / _TRANS_DUR, 1);
-      _transicaoT = _easeInOut(prog);
-      escuro = [
-        _escuroOrig[0] + _transicaoT * (_escuroAlvo[0] - _escuroOrig[0]),
-        _escuroOrig[1] + _transicaoT * (_escuroAlvo[1] - _escuroOrig[1]),
-        _escuroOrig[2] + _transicaoT * (_escuroAlvo[2] - _escuroOrig[2]),
-      ];
-      claro = [
-        _claroOrig[0] + _transicaoT * (_claroAlvo[0] - _claroOrig[0]),
-        _claroOrig[1] + _transicaoT * (_claroAlvo[1] - _claroOrig[1]),
-        _claroOrig[2] + _transicaoT * (_claroAlvo[2] - _claroOrig[2]),
-      ];
-    }
-
-    const img = offCtx.createImageData(BASE, BASE);
-    const d   = img.data;
-    const cx  = BASE / 2, cy = BASE / 2, r = BASE / 2;
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-
-    for (let y = 0; y < BASE; y++) {
-      for (let x = 0; x < BASE; x++) {
-        const dx = x - cx, dy = y - cy;
-        if (dx * dx + dy * dy > r * r) {
-          const i = (y * BASE + x) * 4;
-          d[i] = fundo[0]; d[i+1] = fundo[1]; d[i+2] = fundo[2]; d[i+3] = 255;
-          continue;
-        }
-
-        const rx = cos * dx - sin * dy + cx;
-        const ry = sin * dx + cos * dy + cy;
-
-        const n    = gerarRuidoCristal(rx, ry, t);
-        const norm = (rx / BASE) + n * 0.35;
-        const raw  = Math.max(0, Math.min(1, (norm - 0.2) / 0.6));
-        const b    = suavizarTransicaoCor(raw);
-
-        const i = (y * BASE + x) * 4;
-        d[i]   = claro[0] + b * (escuro[0] - claro[0]);
-        d[i+1] = claro[1] + b * (escuro[1] - claro[1]);
-        d[i+2] = claro[2] + b * (escuro[2] - claro[2]);
-        d[i+3] = 255;
-      }
-    }
-    offCtx.putImageData(img, 0, 0);
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(off, 0, 0, canvas.width, canvas.height);
-  }
-
-  let _cristalPaused = false;
-  let _cristalRafId  = null;
-
-  function animarCristal() {
-    if (!_cristalPaused) {
-      t     += 0.02;
-      angle += 0.002;
-      desenharCristal();
-    }
-    _cristalRafId = requestAnimationFrame(animarCristal);
-  }
-
-  document.addEventListener('visibilitychange', () => {
-    _cristalPaused = document.hidden;
-  });
-
-  _cristalRafId = requestAnimationFrame(animarCristal);
-})();
-
-
 /* ══════════════════════════════════════════════════════════
    Nomes das abas por botão
    btn-add omitido aqui — é adicionado dinamicamente após login
@@ -3224,25 +3090,872 @@ function _iniciarGloboMateriais() {
 /* ══════════════════════════════════════════════════════════
    Navbar
    ══════════════════════════════════════════════════════════ */
-const wrapper   = document.querySelector('.navbar-wrapper');
-const indicator = document.getElementById('indicator');
-const cutout    = document.getElementById('recorte-svg-navbar');
-const buttons   = document.querySelectorAll('.nav-btn');
+/* Barra de navegação do Quadro. A página só muda quando o botão é acionado. */
+function criarNavbar(barra) {
+  // Geometria em pixels locais. Só as coordenadas do ponteiro dependem da escala.
+  const buscar = seletor => barra.querySelector(seletor);
+  const indicador = buscar('#indicator');
+  const janela = buscar('#janela-cristal');
+  const menu = buscar('.nav-icons');
+  const botoes = Array.from(menu.querySelectorAll('button'));
+  const reduzir = matchMedia('(prefers-reduced-motion: reduce)');
 
-function moverParaBtn(btn) {
-  // btn.offsetLeft é relativo a .nav-icons (seu offsetParent)
-  // .nav-icons.offsetLeft é relativo a .navbar-wrapper
-  // Somando os dois obtemos cx correto sem depender de getBoundingClientRect,
-  // que é distorcido pelo transform: translateX(-50%) do wrapper.
-  const navIcons = wrapper.querySelector('.nav-icons');
-  const cx = navIcons.offsetLeft + btn.offsetLeft + btn.offsetWidth / 2;
+  const largura = barra.offsetWidth;
+  const altura = barra.offsetHeight;
+  const raio = parseFloat(getComputedStyle(menu).paddingLeft);
+  const borda = parseFloat(getComputedStyle(buscar('.superficie')).strokeWidth) / 2;
+  const diametro = parseFloat(getComputedStyle(indicador).width);
+  const repousoY = parseFloat(getComputedStyle(indicador).top) + diametro / 2;
+  const centros = botoes.map(botao => botao.offsetLeft + botao.offsetWidth / 2);
+  const limitar = (v, min, max) => Math.max(min, Math.min(v, max));
+  const interpolar = (a, b, t) => a + (b - a) * t;
 
-  indicator.style.left = cx + 'px';
-  cutout.style.left    = cx + 'px';
+  function suavizar(valor) {
+    const t = limitar(valor, 0, 1);
+    return t * t * (3 - 2 * t);
+  }
 
-  buttons.forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
+  // Um único quadro para todos os efeitos. Cada função retorna se ainda precisa rodar.
+  const animacoes = new Set();
+  let quadro = 0;
+
+  function agendar(animar) {
+    animacoes.add(animar);
+    if (!quadro && !document.hidden) quadro = requestAnimationFrame(executarQuadro);
+  }
+
+  function executarQuadro(tempo) {
+    for (const animar of animacoes) {
+      if (!animar(tempo)) animacoes.delete(animar);
+    }
+    quadro = animacoes.size ? requestAnimationFrame(executarQuadro) : 0;
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      cancelAnimationFrame(quadro);
+      quadro = 0;
+    } else {
+      agendar(animarBarra);
+    }
+  });
+
+  // A tabela de tons acompanha a transição de cor do Quadro, sem novas leituras de layout.
+  function criarPaleta(redesenhar) {
+    const estilo = getComputedStyle(barra);
+    const cor = nome => estilo.getPropertyValue(nome).split(',').map(Number);
+    const cores = [...cor('--cor-principal-escuro'), ...cor('--cor-principal-claro')];
+    const tons = new Uint8ClampedArray(4 * 1025);
+    const pesos = Float32Array.from({ length: 1025 }, (_, i) => 1 / (1 + Math.exp(-7 * (i / 1024 - .5))));
+    let origem, destino, inicio;
+
+    function preencher() {
+      for (let i = 0; i < pesos.length; i++) {
+        for (let canal = 0; canal < 3; canal++) {
+          tons[4 * i + canal] = interpolar(cores[canal + 3], cores[canal], pesos[i]);
+        }
+        tons[4 * i + 3] = 255;
+      }
+    }
+
+    function transicionar(agora) {
+      const t = reduzir.matches ? 1 : suavizar((agora - inicio) / 300);
+      for (let i = 0; i < cores.length; i++) cores[i] = interpolar(origem[i], destino[i], t);
+      preencher();
+      return t < 1;
+    }
+
+    window.atualizarCorCristal = (escuro, claro) => {
+      origem = cores.slice();
+      destino = [...escuro, ...claro];
+      inicio = performance.now();
+      agendar(transicionar);
+      if (reduzir.matches) redesenhar();
+    };
+    preencher();
+    return new Uint32Array(tons.buffer);
+  }
+
+  function iniciarCristal(canvas) {
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+    const lado = Math.round(canvas.offsetWidth * Math.min(devicePixelRatio || 1, 1.5));
+    canvas.width = canvas.height = lado;
+
+    const imagem = ctx.createImageData(lado, lado);
+    const pixels = new Uint32Array(imagem.data.buffer);
+    const paleta = criarPaleta(retomar);
+    const seno = Float32Array.from({ length: 4096 }, (_, i) => Math.sin(i * 2 * Math.PI / 4096));
+    const sen = a => seno[Math.round(a * (4096 / (2 * Math.PI))) & 4095];
+    const passo = 200 / lado;
+    const inicio = passo / 2 - 100.5;
+    let fase = .02;
+    let anterior = 0;
+
+    function desenhar(t) {
+      const cos = Math.cos(t * .1);
+      const sin = Math.sin(t * .1);
+      for (let y = 0, p = 0; y < lado; y++) {
+        const dy = inicio + y * passo;
+        let rx = 100 + cos * inicio - sin * dy;
+        let ry = 100 + sin * inicio + cos * dy;
+        for (let x = 0; x < lado; x++, p++) {
+          const n = sen(rx * .04 + t) * sen(ry * .03 + t * .7 + Math.PI / 2) * .5
+                  + sen(rx * .02 + ry * .025 + t * 1.3) * .3
+                  + sen(rx * .05 - ry * .02 + t * .9 + Math.PI / 2) * .2;
+          const k = Math.round((rx / 200 + n * .35 - .2) * (1024 / .6));
+          pixels[p] = paleta[limitar(k, 0, 1024)];
+          rx += cos * passo;
+          ry += sin * passo;
+        }
+      }
+      ctx.putImageData(imagem, 0, 0);
+    }
+
+    function animar(agora) {
+      if (!anterior || agora - anterior >= 1000 / 60 - 1) {
+        if (anterior) fase += Math.min(agora - anterior, 100) * .0012;
+        anterior = agora;
+        desenhar(fase);
+      }
+      return !reduzir.matches;
+    }
+
+    function retomar() {
+      anterior = 0;
+      agendar(animar);
+    }
+
+    document.addEventListener('visibilitychange', retomar);
+    reduzir.addEventListener('change', retomar);
+    retomar();
+  }
+
+  // Marching squares liga as interseções do campo de repulsão em um ou mais contornos.
+  function criarContorno(colunas, linhas, campo, passo) {
+    const n = colunas.length;
+    const proxima = new Int32Array(2 * campo.length);
+    const arestas = new Int32Array(proxima.length);
+    // Reutilizar os pontos evita criar centenas de pares novos por quadro.
+    const xs = [], ys = [];
+    let total = 0;
+
+    function ligar(a, b) {
+      proxima[a] = b;
+      arestas[total++] = a;
+    }
+
+    function mapearCelulas() {
+      total = 0;
+      for (let j = 0; j < linhas.length - 1; j++) {
+        for (let i = 0, p = j * n; i < n - 1; i++, p++) {
+          const a = campo[p], b = campo[p + 1], c = campo[p + n + 1], d = campo[p + n];
+          const mascara = (a >= 0) + 2 * (b >= 0) + 4 * (c >= 0) + 8 * (d >= 0);
+          if (mascara === 0 || mascara === 15) continue;
+
+          // Cada vértice tem uma aresta horizontal (par) e uma vertical (ímpar).
+          const topo = 2 * p, direita = topo + 3, base = topo + 2 * n, esquerda = topo + 1;
+          switch (mascara) {
+            case 1:  ligar(topo, esquerda); break;
+            case 2:  ligar(direita, topo); break;
+            case 3:  ligar(direita, esquerda); break;
+            case 4:  ligar(base, direita); break;
+            case 6:  ligar(base, topo); break;
+            case 7:  ligar(base, esquerda); break;
+            case 8:  ligar(esquerda, base); break;
+            case 9:  ligar(topo, base); break;
+            case 11: ligar(direita, base); break;
+            case 12: ligar(esquerda, direita); break;
+            case 13: ligar(topo, direita); break;
+            case 14: ligar(esquerda, topo); break;
+            // Nas diagonais, o campo determina qual par permanece unido.
+            case 5:
+              if (a * c > b * d) { ligar(topo, direita); ligar(base, esquerda); }
+              else { ligar(topo, esquerda); ligar(base, direita); }
+              break;
+            case 10:
+              if (b * d > a * c) { ligar(direita, base); ligar(esquerda, topo); }
+              else { ligar(direita, topo); ligar(esquerda, base); }
+              break;
+          }
+        }
+      }
+    }
+
+    function coletarPontos(aresta) {
+      let quantidade = 0;
+      while (proxima[aresta] >= 0) {
+        const p = aresta >> 1;
+        const vertical = aresta & 1;
+        const vizinho = p + (vertical ? n : 1);
+        const delta = passo * campo[p] / (campo[p] - campo[vizinho]);
+        const x = colunas[p % n] + (vertical ? 0 : delta);
+        const y = linhas[Math.floor(p / n)] + (vertical ? delta : 0);
+
+        // Centésimos de pixel para manter a mesma precisão nas junções do SVG.
+        xs[quantidade] = largura * 50 + Math.round(x * diametro * 100);
+        ys[quantidade] = altura * 50 + Math.round(y * diametro * 100);
+        quantidade++;
+        const atual = aresta;
+        aresta = proxima[atual];
+        proxima[atual] = -1;
+      }
+      return quantidade;
+    }
+
+    function meio(i, j) {
+      return (xs[i] + xs[j]) / 200 + ' ' + (ys[i] + ys[j]) / 200;
+    }
+
+    function desenharCurva(quantidade) {
+      let areaDupla = 0;
+      let reta = false;
+      let d = 'M' + meio(quantidade - 1, 0);
+      for (let i = 0; i < quantidade; i++) {
+        const anterior = i ? i - 1 : quantidade - 1;
+        const seguinte = (i + 1) % quantidade;
+        areaDupla += xs[i] * ys[seguinte] - ys[i] * xs[seguinte];
+
+        // Trechos alinhados precisam de uma linha só. Nas curvas, as tangentes coincidem.
+        if ((xs[anterior] === xs[i] && xs[i] === xs[seguinte]) ||
+            (ys[anterior] === ys[i] && ys[i] === ys[seguinte])) {
+          reta = true;
+          continue;
+        }
+        if (reta) d += 'L' + meio(anterior, i);
+        reta = false;
+        d += 'Q' + xs[i] / 100 + ' ' + ys[i] / 100 + ' ' + meio(i, seguinte);
+      }
+      // Descarta resíduos menores que um pixel quadrado.
+      return Math.abs(areaDupla) < 20000 ? '' : d + 'Z';
+    }
+
+    return function contornar() {
+      mapearCelulas();
+      let d = '';
+      for (let i = 0; i < total; i++) {
+        const inicio = arestas[i];
+        if (proxima[inicio] >= 0) d += desenharCurva(coletarPontos(inicio));
+      }
+      return d;
+    };
+  }
+
+  // A malha usa o diâmetro do cristal como unidade. Os ajustes de folga estão em px.
+  function criarBarraElastica(perfil) {
+    const meiaLargura = (largura / 2 - borda) / diametro;
+    const meiaAltura = (altura / 2 - borda) / diametro;
+    const raioInterno = (raio - borda) / diametro;
+    const raioExterno = raio / diametro;
+    const limiteQuina = meiaAltura - raioInterno;
+    const alcanceQuina = 8 / diametro;
+    const raioDoRecorte = .5 + 6.35 / diametro;
+    const passoPx = 1.5;
+    const passo = passoPx / diametro;
+
+    function criarEixo(tamanho) {
+      const centro = Math.ceil(tamanho / (2 * passoPx)) + 1;
+      return Float64Array.from({ length: 2 * centro + 1 }, (_, i) => (i - centro) * passo);
+    }
+
+    const colunas = criarEixo(largura);
+    const linhas = criarEixo(altura);
+    const campo = new Float64Array(colunas.length * linhas.length);
+    const contornar = criarContorno(colunas, linhas, campo, passo);
+    const quinas = new Float64Array(4);
+    const pressao = new Float64Array(4);
+    const ponta = colunas.map(x => suavizar(1 - (meiaLargura - raioInterno - Math.abs(x)) / (10 / diametro)));
+    const inferior = linhas.map(y => suavizar(.5 + y / (2 * limiteQuina)));
+
+    function criarMolas(eixo) {
+      return {
+        eixo,
+        posicao: new Float64Array(eixo.length),
+        velocidade: new Float64Array(eixo.length)
+      };
+    }
+
+    const esquerda = criarMolas(linhas);
+    const direita = criarMolas(linhas);
+    const topo = criarMolas(colunas);
+    const base = criarMolas(colunas);
+
+    // Solução contínua da mola amortecida, independente da taxa de atualização.
+    function atualizarLado(lado, centro, distancia, cos, sen) {
+      const { eixo, posicao, velocidade } = lado;
+      const alcance = distancia > 0 ? .96 : .84;
+      const intensidade = 1 - (distancia / alcance) ** 2;
+      let ativo = false;
+      for (let i = 0; i < eixo.length; i++) {
+        const forca = Math.max(0, intensidade - ((eixo[i] - centro) / .98) ** 2);
+        const alvo = .125 * forca * forca;
+        const delta = posicao[i] - alvo;
+        const v = velocidade[i];
+        if (Math.abs(delta) + Math.abs(v) / 20 < .00025) {
+          posicao[i] = alvo;
+          velocidade[i] = 0;
+        } else {
+          posicao[i] = alvo + delta * (cos + sen) + v * sen / 20;
+          velocidade[i] = v * (cos - sen) - 40 * delta * sen;
+          ativo = true;
+        }
+      }
+      return ativo;
+    }
+
+    function distanciaAoArco(dx, dy) {
+      if (dx >= 0 && dy >= 0) return Math.abs(Math.hypot(dx, dy) - raioExterno);
+      return Math.hypot(Math.max(dx, dy) - raioExterno, Math.min(dx, dy));
+    }
+
+    function atualizarQuinas(x, y, dt) {
+      let ativo = false;
+      const retorno = Math.exp(-27 * dt);
+      for (let i = 0; i < quinas.length; i++) {
+        const dx = (i & 1 ? x : -x) - (meiaLargura - raioInterno);
+        const dy = (i & 2 ? y : -y) - limiteQuina;
+        const folga = distanciaAoArco(dx, dy) - .5;
+        const alvo = limiteQuina * suavizar(1 - folga / alcanceQuina);
+        const residual = (quinas[i] - alvo) * retorno;
+        quinas[i] = alvo;
+        if (residual > .0003) {
+          quinas[i] += residual;
+          ativo = true;
+        }
+        pressao[i] = suavizar(2 * quinas[i] / limiteQuina);
+      }
+      return ativo;
+    }
+
+    function atualizarMolas(x, y, dt) {
+      const decaimento = Math.exp(-20 * dt);
+      const cos = decaimento * Math.cos(20 * dt);
+      const sen = decaimento * Math.sin(20 * dt);
+      const esq = atualizarLado(esquerda, y, -x - meiaLargura, cos, sen);
+      const dir = atualizarLado(direita, y, x - meiaLargura, cos, sen);
+      const cima = atualizarLado(topo, x, -y - meiaAltura, cos, sen);
+      const baixo = atualizarLado(base, x, y - meiaAltura, cos, sen);
+      return atualizarQuinas(x, y, dt) || esq || dir || cima || baixo;
+    }
+
+    function unir(a, b, k) {
+      const t = Math.max(0, k - Math.abs(a - b));
+      return Math.min(a, b) - t * t / (4 * k);
+    }
+
+    function preencherCampo(x, y) {
+      const esq = esquerda.posicao, dir = direita.posicao;
+      const cima = topo.posicao, baixo = base.posicao;
+      let p = 0;
+      for (let j = 0; j < linhas.length; j++) {
+        const dy = linhas[j] - y;
+        const pesoEsq = interpolar(pressao[0], pressao[2], inferior[j]);
+        const pesoDir = interpolar(pressao[1], pressao[3], inferior[j]);
+        const syTopo = meiaAltura + linhas[j], syBase = meiaAltura - linhas[j];
+        for (let i = 0; i < colunas.length; i++, p++) {
+          // A pressão das paredes acompanha o alcance de cada quina.
+          const peso = interpolar(1, colunas[i] < 0 ? pesoEsq : pesoDir, ponta[i]);
+          const sx = Math.min(meiaLargura + colunas[i] - peso * esq[j], meiaLargura - colunas[i] - peso * dir[j]);
+          const sy = Math.min(syTopo - peso * cima[i], syBase - peso * baixo[i]);
+          const quina = (colunas[i] > 0 ? 1 : 0) + (linhas[j] > 0 ? 2 : 0);
+          const r = raioInterno + quinas[quina];
+          const corpo = sx < r && sy < r ? r - Math.sqrt((r - sx) ** 2 + (r - sy) ** 2) : Math.min(sx, sy);
+          const dx = colunas[i] - x;
+          const folga = Math.sqrt(dx * dx + dy * dy) - raioDoRecorte;
+          const forca = Math.max(esq[j], dir[j], cima[i], baixo[i]);
+          campo[p] = unir(corpo, folga, .03 + peso * (.21 - .4 * forca));
+        }
+      }
+    }
+
+    // Enquanto o cristal está longe, o contorno em repouso é sempre o mesmo.
+    let emRepouso = false;
+    let contornoPlano = '';
+    return function deformar(cx, cy, dt) {
+      const x = (cx - largura / 2) / diametro;
+      const y = (cy - altura / 2) / diametro;
+      const ativo = atualizarMolas(x, y, dt);
+      const distancia = Math.max(Math.abs(x) - meiaLargura, Math.abs(y) - meiaAltura);
+      const plano = !ativo && distancia > raioDoRecorte + .5;
+      if (plano && emRepouso) return false;
+
+      if (plano && contornoPlano) {
+        perfil.setAttribute('d', contornoPlano);
+      } else {
+        preencherCampo(x, y);
+        const d = contornar();
+        perfil.setAttribute('d', d);
+        if (plano) contornoPlano = d;
+      }
+      emRepouso = plano;
+      return ativo;
+    };
+  }
+
+  // Conversão entre a tela e a barra.
+  let escala = 1;
+  let caixa;
+  const localX = px => (px - caixa.left) / escala;
+  const localY = py => (py - caixa.top) / escala;
+
+  function medirBarra() {
+    caixa = barra.getBoundingClientRect();
+    escala = caixa.width / largura || 1;
+  }
+
+  function ajustarEscala() {
+    const espaco = Math.max(1, document.documentElement.clientWidth - 10);
+    barra.style.setProperty('--escala-largura-navbar', Math.min(1, espaco / largura));
+    medirBarra();
+    if (gesto?.arrastou) mover(gesto.px, gesto.py);
+  }
+
+  function distanciaDaBarra(x, y) {
+    const dx = Math.max(raio - x, x - largura + raio, 0);
+    const dy = Math.max(raio - y, y - altura + raio, 0);
+    return Math.max(0, Math.hypot(dx, dy) - raio);
+  }
+
+  function abaMaisProxima(x) {
+    return centros.reduce((melhor, centro, i) =>
+      Math.abs(centro - x) < Math.abs(centros[melhor] - x) ? i : melhor, 0);
+  }
+
+  // Cada ícone tem uma única trajetória. As duas janelas SVG só mudam a cor e o recorte.
+  function criarSimbolos() {
+    const trilhas = buscar('#trilhas');
+    const naBarra = buscar('#na-barra');
+    const noCristal = buscar('#no-cristal');
+    const criarSVG = tag => document.createElementNS(trilhas.namespaceURI, tag);
+
+    return botoes.map((botao, i) => {
+      const figura = botao.querySelector('svg');
+      figura.setAttribute('x', -figura.getAttribute('width') / 2);
+      figura.setAttribute('y', -figura.getAttribute('height') / 2);
+
+      const trilha = criarSVG('g');
+      trilha.id = 'trilha-' + i;
+      trilha.append(figura);
+      trilhas.append(trilha);
+
+      const tinta = criarSVG('use');
+      tinta.setAttribute('href', '#' + trilha.id);
+      const reflexo = tinta.cloneNode();
+      naBarra.append(tinta);
+      noCristal.append(reflexo);
+      const raio = Math.max(figura.width.baseVal.value, figura.height.baseVal.value) / 2;
+      return { trilha, reflexo, raio, x: NaN, y: NaN, peso: NaN, movimento: null };
+    });
+  }
+
+  const simbolos = criarSimbolos();
+  const deformar = criarBarraElastica(buscar('#perfil'));
+  let atual = botoes.findIndex(botao => botao.classList.contains('active'));
+  let x = centros[atual], y = repousoY;
+  let gesto = null, retorno = null;
+
+  // A área reservada de cada ícone inclui uma folga para o traço e a sombra.
+  const folgaIcone = 4;
+
+  function planejarRota(indice, deX, deY, ateX, ateY) {
+    const dx = ateX - deX;
+    if (!dx) return null;
+
+    const s = simbolos[indice];
+    let entrada = 1, saida = 0;
+    for (let j = 0; j < simbolos.length; j++) {
+      if (j === indice) continue;
+      const margem = s.raio + simbolos[j].raio + folgaIcone;
+      const meio = (centros[j] - deX) / dx;
+      const alcance = margem / Math.abs(dx);
+      const a = Math.max(0, meio - alcance);
+      const b = Math.min(1, meio + alcance);
+      if (a >= b) continue;
+
+      const y1 = interpolar(deY, ateY, a);
+      const y2 = interpolar(deY, ateY, b);
+      if (Math.max(y1, y2) <= altura / 2 - margem || Math.min(y1, y2) >= altura / 2 + margem) continue;
+      entrada = Math.min(entrada, a);
+      saida = Math.max(saida, b);
+    }
+    if (entrada >= saida) return null;
+
+    // Uma única curva contorna o conjunto, pelo caminho mais curto.
+    const margem = s.raio + folgaIcone;
+    const via = deY + ateY <= altura ? -margem : altura + margem;
+    return { entrada, saida, via };
+  }
+
+  function alturaDaRota(rota, t, de, ate) {
+    if (t <= 0 || t >= 1) return interpolar(de, ate, t);
+    if (t < rota.entrada) return interpolar(de, rota.via, suavizar(t / rota.entrada));
+    if (t > rota.saida) return interpolar(rota.via, ate, suavizar((t - rota.saida) / (1 - rota.saida)));
+    return rota.via;
+  }
+
+  function marcarAba(i, ativa) {
+    botoes[i].classList.toggle('active', ativa);
+    botoes[i].setAttribute('aria-pressed', String(ativa));
+  }
+
+  // O ícone pode mudar durante o gesto sem trocar a página nem a URL.
+  let confirmada = atual;
+
+  function selecionar(i, dx, dy) {
+    if (i === atual) return;
+    if (!reduzir.matches) {
+      const inicio = performance.now();
+      const duracao = gesto ? 280 : 360;
+      const impulso = 48 / (Math.hypot(dx, dy) || 1);
+      for (const indice of [atual, i]) {
+        const s = simbolos[indice];
+        // No clique a bola vem buscar o ícone na aba de destino.
+        // Só durante o arraste ela própria é o destino móvel.
+        const entrando = indice === i;
+        const destinoX = entrando && gesto ? x : centros[indice];
+        const destinoY = entrando ? (gesto ? y : repousoY) : altura / 2;
+        // Em uma inversão, continuar de onde o símbolo já está.
+        s.movimento = {
+          inicio, duracao, x: s.x, y: s.y, peso: s.peso,
+          dx: dx * impulso, dy: dy * impulso,
+          rota: planejarRota(indice, s.x, s.y, destinoX, destinoY)
+        };
+      }
+    }
+
+    atual = i;
+  }
+
+  function posicionarSimbolo(s, px, py, peso) {
+    if (s.x !== px || s.y !== py) {
+      s.x = px;
+      s.y = py;
+      s.trilha.setAttribute('transform', `translate(${px} ${py})`);
+    }
+    if (s.peso !== peso) {
+      s.peso = peso;
+      s.reflexo.setAttribute('opacity', Math.min(1, peso * 5));
+    }
+  }
+
+  function moverSimbolos(tempo) {
+    let animando = false;
+    for (let i = 0; i < simbolos.length; i++) {
+      const s = simbolos[i], m = s.movimento;
+      const ativo = i === atual;
+      if (!ativo && !m && s.peso === 0) continue;
+
+      const px = ativo ? x : centros[i];
+      let py = ativo ? y : altura / 2;
+      if (ativo && retorno?.rota) py = alturaDaRota(retorno.rota, retorno.t, retorno.deY, repousoY);
+      const peso = ativo ? 1 : 0;
+      if (!m || reduzir.matches || tempo >= m.inicio + m.duracao) {
+        posicionarSimbolo(s, px, py, peso);
+        s.movimento = null;
+        continue;
+      }
+
+      const t = limitar((tempo - m.inicio) / m.duracao, 0, 1);
+      const u = suavizar(t);
+      const impulso = m.rota ? 0 : t * (1 - t) ** 2;
+      posicionarSimbolo(s,
+        interpolar(m.x, px, u) + m.dx * impulso,
+        m.rota ? alturaDaRota(m.rota, u, m.y, py) : interpolar(m.y, py, u) + m.dy * impulso,
+        interpolar(m.peso, peso, u)
+      );
+      animando = true;
+    }
+    return animando;
+  }
+
+  // Clique, toque, teclado e soltura convergem para o mesmo retorno elástico.
+  const intervaloRebote = .15;
+  const frequencia = Math.PI / intervaloRebote;
+  const amortecimento = -Math.log(.4) / intervaloRebote;
+
+  function criarRetorno(dx, dy) {
+    const distancia = Math.hypot(dx, dy);
+    if (reduzir.matches || distancia < .1) return null;
+
+    const inicio = performance.now();
+    const duracao = .18 + .14 * distancia / (260 + distancia);
+    const velocidade = distancia / duracao;
+    const forca = 1 - Math.exp(-.5 * (distancia / diametro) ** 2);
+    const chegada = 540 * Math.tanh(velocidade * .46 / 540) * forca;
+
+    return tempo => {
+      const segundos = Math.max(0, tempo - inicio) / 1000;
+      if (segundos < duracao) {
+        const t = segundos / duracao;
+        return t * t * (3 - 2 * t + (t - 1) * chegada / velocidade);
+      }
+      // O quique começa na velocidade de chegada e conserva 40% por passagem.
+      const t = segundos - duracao;
+      const amplitude = (chegada / frequencia) * Math.exp(-amortecimento * t);
+      return amplitude < .05 ? null : 1 + amplitude * Math.sin(frequencia * t) / distancia;
+    };
+  }
+
+  function irPara(i) {
+    if (gesto || i < 0 || i >= botoes.length || (i === atual && retorno)) return;
+    const dx = centros[i] - x, dy = repousoY - y;
+    selecionar(i, dx, dy);
+    const progresso = criarRetorno(dx, dy);
+    retorno = progresso ? {
+      deX: x, deY: y, progresso, t: 0,
+      rota: planejarRota(i, x, y, centros[i], repousoY)
+    } : null;
+    if (!retorno) {
+      x = centros[i];
+      y = repousoY;
+    }
+    agendar(animarBarra);
+  }
+
+  function posicionarBola(px, py) {
+    const r = diametro / 2;
+    x = limitar(px, localX(0) + r, localX(innerWidth) - r);
+    y = limitar(py, localY(0) + r, localY(innerHeight) - r);
+  }
+
+  let anteriorX = NaN, anteriorY = NaN, ultimoQuadro = 0;
+  let molasAtivas = false;
+
+  function animarBarra(tempo) {
+    if (retorno) {
+      const t = reduzir.matches ? null : retorno.progresso(tempo);
+      retorno.t = t ?? 1;
+      posicionarBola(interpolar(retorno.deX, centros[atual], t ?? 1),
+                     interpolar(retorno.deY, repousoY, t ?? 1));
+      if (t === null) retorno = null;
+    }
+
+    const mudou = x !== anteriorX || y !== anteriorY;
+    if (mudou) {
+      indicador.style.transform = `translate3d(${x - largura / 2}px, ${y - repousoY}px, 0) translateX(-50%)`;
+      janela.setAttribute('transform', `translate(${x} ${y})`);
+      anteriorX = x;
+      anteriorY = y;
+    }
+    if (mudou || molasAtivas) {
+      const dt = !ultimoQuadro || reduzir.matches ? 1 : limitar((tempo - ultimoQuadro) / 1000, 0, 1 / 30);
+      molasAtivas = deformar(x, y, dt);
+      ultimoQuadro = tempo;
+    }
+    const trocando = moverSimbolos(tempo);
+    return Boolean(retorno || molasAtivas || trocando);
+  }
+
+  // Arraste livre. A posição da bola só sugere abas ao se aproximar da barra.
+  function segurar(e) {
+    if (gesto || !e.isPrimary || e.button !== 0) return;
+    medirBarra();
+    gesto = {
+      id: e.pointerId, inicioX: e.clientX, inicioY: e.clientY, arrastou: false,
+      dx: e.clientX - caixa.left - x * escala,
+      dy: e.clientY - caixa.top - y * escala
+    };
+    retorno = null;
+    indicador.setPointerCapture(e.pointerId);
+    barra.classList.add('arrastando');
+  }
+
+  function mover(px, py) {
+    const deX = x, deY = y;
+    gesto.px = px;
+    gesto.py = py;
+    posicionarBola(localX(px - gesto.dx), localY(py - gesto.dy));
+    if (distanciaDaBarra(x, y) <= diametro * .8) {
+      selecionar(abaMaisProxima(x), x - deX, y - deY);
+    }
+    agendar(animarBarra);
+  }
+
+  function arrastar(e) {
+    if (e.pointerId !== gesto?.id) return;
+    if (!gesto.arrastou && Math.hypot(e.clientX - gesto.inicioX, e.clientY - gesto.inicioY) < 3) return;
+    gesto.arrastou = true;
+    mover(e.clientX, e.clientY);
+  }
+
+  function encerrarGesto() {
+    const id = gesto.id;
+    gesto = null;
+    barra.classList.remove('arrastando');
+    if (indicador.hasPointerCapture(id)) indicador.releasePointerCapture(id);
+  }
+
+  function cancelarGesto() {
+    if (!gesto) return;
+    encerrarGesto();
+    irPara(confirmada);
+  }
+
+  function soltar(e) {
+    if (e.pointerId !== gesto?.id) return;
+    if (e.type !== 'pointerup' || !gesto.arrastou) return cancelarGesto();
+    mover(e.clientX, e.clientY);
+    const confirmar = atual !== confirmada;
+    encerrarGesto();
+    if (confirmar && !botoes[atual].disabled) botoes[atual].click();
+    else irPara(confirmada);
+  }
+
+  function navegar(e) {
+    const foco = botoes.indexOf(e.target);
+    const destinos = { ArrowLeft: foco - 1, ArrowRight: foco + 1, Home: 0, End: botoes.length - 1 };
+    if (!Object.hasOwn(destinos, e.key)) return;
+    e.preventDefault();
+    const destino = botoes[destinos[e.key]];
+    if (gesto || !destino || destino.disabled) return;
+    // O clique pode abrir um modal que deve manter o foco.
+    destino.focus({ preventScroll: true });
+    destino.click();
+  }
+
+  function ligarControles() {
+    indicador.addEventListener('pointerdown', segurar);
+    indicador.addEventListener('pointermove', arrastar);
+    for (const nome of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      indicador.addEventListener(nome, soltar);
+    }
+    menu.addEventListener('click', e => {
+      // Uma segunda entrada não deve interromper o gesto ou remontar a aba aberta.
+      const botao = e.target.closest('button');
+      if (gesto || botao === botoes[confirmada]) {
+        e.preventDefault();
+        e.stopPropagation();
+      } else if (!botao) {
+        const destino = abaMaisProxima(localX(e.clientX));
+        if (destino !== confirmada) botoes[destino].click();
+      }
+    }, true);
+    menu.addEventListener('keydown', navegar);
+    window.addEventListener('blur', cancelarGesto);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) cancelarGesto();
+    });
+    window.addEventListener('resize', () => requestAnimationFrame(ajustarEscala));
+    window.addEventListener('load', ajustarEscala, { once: true });
+    reduzir.addEventListener('change', () => agendar(animarBarra));
+  }
+
+  // A luz reage ao trajeto do mouse ou a um impulso por toque, sem contar o arraste do dedo.
+  function iniciarLuz() {
+    const luz = buscar('#luz-interativa');
+    const pulso = buscar('.luz');
+    const temMouse = matchMedia('(any-hover: hover)');
+    const repouso = Number(luz.getAttribute('opacity'));
+    let mouse = null, cargaMouse = 0, cargaToques = 0;
+    let intensidade = repouso, anterior = 0;
+
+    function proximidade(px, py) {
+      const distancia = distanciaDaBarra(localX(px), localY(py));
+      return 1 / (1 + (distancia / 145) ** 2);
+    }
+
+    function carregar(carga, impulso) {
+      return 1 - (1 - carga) * Math.exp(-impulso);
+    }
+
+    function dissipar(carga, dt, duracao) {
+      const restante = carga * Math.exp(-dt / duracao);
+      return restante < .001 ? 0 : restante;
+    }
+
+    function iluminar(tempo) {
+      const dt = Math.max(0, tempo - anterior);
+      anterior = tempo;
+      const perto = mouse ? proximidade(mouse.x, mouse.y) : 0;
+      cargaMouse = dissipar(cargaMouse, dt, 350 + 950 * perto);
+      cargaToques = dissipar(cargaToques, dt, 1300);
+      const carga = interpolar(cargaToques, 1, cargaMouse);
+      const alvo = repouso + .28 * perto + .48 * carga;
+      const resposta = reduzir.matches ? 175 : (alvo > intensidade ? 75 : 215);
+      intensidade = interpolar(alvo, intensidade, Math.exp(-dt / resposta));
+      const continuar = carga > 0 || Math.abs(alvo - intensidade) > .001;
+      if (!continuar) intensidade = alvo;
+      luz.style.opacity = intensidade.toFixed(3);
+      return continuar;
+    }
+
+    function atualizar() {
+      if (document.hidden) return;
+      if (!animacoes.has(iluminar)) anterior = performance.now();
+      agendar(iluminar);
+    }
+
+    function semMouse() {
+      pulso.classList.remove('com-mouse');
+      mouse = null;
+      cargaMouse = 0;
+      atualizar();
+    }
+
+    function interagir(e) {
+      if (document.hidden) return;
+      if (e.pointerType !== 'mouse') {
+        if (e.type === 'pointerdown') {
+          cargaToques = carregar(cargaToques, .85);
+          semMouse();
+        }
+        return;
+      }
+      if (!temMouse.matches || e.sourceCapabilities?.firesTouchEvents) return;
+      const px = e.clientX, py = e.clientY;
+      if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight) return semMouse();
+
+      const percurso = mouse ? Math.hypot(px - mouse.x, py - mouse.y) / escala : 0;
+      if (!mouse) pulso.classList.add('com-mouse');
+      mouse = { x: px, y: py };
+      const impulso = e.type === 'pointerdown' ? .85 : Math.min(percurso, 90) / 390;
+      const peso = .07 + .93 * proximidade(px, py);
+      cargaMouse = carregar(cargaMouse, impulso * peso);
+      atualizar();
+    }
+
+    window.addEventListener('pointermove', interagir, { passive: true });
+    window.addEventListener('pointerdown', interagir, { passive: true });
+    document.documentElement.addEventListener('pointerenter', interagir);
+    document.documentElement.addEventListener('pointerleave', semMouse);
+    window.addEventListener('pointercancel', semMouse);
+    window.addEventListener('resize', atualizar);
+    window.addEventListener('blur', semMouse);
+    temMouse.addEventListener('change', semMouse);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        cargaToques = 0;
+        intensidade = repouso;
+        luz.style.opacity = repouso;
+      }
+      semMouse();
+    });
+  }
+
+  janela.setAttribute('r', diametro / 2);
+  ajustarEscala();
+  botoes.forEach((_, i) => marcarAba(i, i === atual));
+  ligarControles();
+  iniciarLuz();
+  iniciarCristal(buscar('#canvas-indicador'));
+  animarBarra(performance.now());
+
+  return function moverParaBtn(botao) {
+    const i = botoes.indexOf(botao);
+    if (i < 0) return;
+    if (gesto) encerrarGesto();
+    if (i !== confirmada) {
+      marcarAba(confirmada, false);
+      marcarAba(i, true);
+      confirmada = i;
+    }
+    medirBarra();
+    irPara(i);
+  };
 }
+
+const buttons = document.querySelectorAll('.nav-btn');
+const moverParaBtn = criarNavbar(document.querySelector('.navbar-wrapper'));
 
 let btnAnteriorAoModal = null; // guarda o botão ativo antes de abrir o modal
 
@@ -3278,12 +3991,6 @@ buttons.forEach(btn => btn.addEventListener('click', () => {
 
   // Carrega professores do banco na inicialização (autocomplete e modais)
   carregarDadosProfessores();
-
-  // Reposiciona o indicator após o layout estabilizar (duplo rAF garante paint completo)
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    const btnAtivo = document.querySelector('.nav-btn.active');
-    if (btnAtivo) moverParaBtn(btnAtivo);
-  }));
 })();
 
 
@@ -6737,9 +7444,6 @@ const observer = new ResizeObserver(() => {
     _resizeTimer = null;
     atualizarAlturasCardsAtividade();
     verificarScrollAnexosCardsDia();
-    // Reposiciona o indicator caso o layout tenha mudado
-    const btnAtivo = document.querySelector('.nav-btn.active');
-    if (btnAtivo) moverParaBtn(btnAtivo);
   });
 });
 observer.observe(document.body);
@@ -7257,7 +7961,7 @@ const guiaSala = (() => {
   }
 
   const etapas = [
-    { aba: 'btn-calendario', titulo: 'Seu calendário', alvos: ['#container-calendario-principal'], botao: '#btn-calendario',
+    { aba: 'btn-calendario', titulo: 'Seu calendário', alvos: ['#container-calendario-principal'], botao: '#indicator',
       texto: () => '<p>Os dias coloridos têm atividades. Selecione um deles para ver os detalhes no painel do dia.</p>' },
     { aba: 'btn-calendario', titulo: 'As cores das atividades', alvos: ['#container-calendario-principal'],
       texto: () => '<div class="guia-cores-manual"></div>' },
@@ -7311,7 +8015,7 @@ const guiaSala = (() => {
         }
         return card || painel;
       }, texto: () => '<p>Clique no título para abrir ou fechar. Se houver anexos, abra-os pelo próprio card.</p>' },
-    { aba: 'bnt-proximo', titulo: 'Atividades próximas', alvos: ['#painel-atividades-proximas'], botao: '#bnt-proximo',
+    { aba: 'bnt-proximo', titulo: 'Atividades próximas', alvos: ['#painel-atividades-proximas'], botao: '#indicator',
       texto: () => '<p>A lista reúne atividades a partir de hoje, com as datas mais próximas primeiro.</p>' },
     { aba: 'btn-material', titulo: 'Carga horária', preparar: estado => prepararMaterial('material-horario', estado),
       texto: () => '<p>Confira a sequência de aulas de cada dia útil, com a aula e o professor correspondente.</p>' },
@@ -7319,7 +8023,7 @@ const guiaSala = (() => {
       texto: () => '<p>Já agora temos os drives acadêmicos disponibilizados pelos professores, ficando separados por área ou disciplina.</p>' },
     { aba: 'btn-material', titulo: 'Plataformas de acesso', preparar: estado => prepararMaterial('material-plataformas', estado),
       texto: () => '<p>Aqui estão acessos como o <strong>Portal SESI Educação</strong> e o <strong>Portal do Estudante</strong>.</p><p>Ao selecionar uma plataforma, uma confirmação aparece antes de abrir o site.</p>' },
-    { aba: 'btn-config', titulo: 'Escolha o que aparece', alvos: ['.tema-container-exibicao'], botao: '#btn-config',
+    { aba: 'btn-config', titulo: 'Escolha o que aparece', alvos: ['.tema-container-exibicao'], botao: '#indicator',
       texto: () => '<p>Sala e casa controlam o calendário. Você pode manter as duas opções ou apenas uma. Atividades de alto valor continuam aparecendo, mesmo com seu local desativado.</p>' },
     { aba: 'btn-config', titulo: 'Do seu jeito', alvos: ['.tema-container-aparencia'],
       texto: () => '<p>Os controles superiores mudam o estilo visual da interface.</p><p>Na paleta, escolha a cor principal do Quadro Digital. Suas preferências são mantidas durante o seu uso. Tente alterar agora!</p>' },
@@ -7371,23 +8075,19 @@ const guiaSala = (() => {
     estado.fontes.forEach(fonte => {
       for (let el=fonte; el && el!==document.body; el=el.parentElement) {
         const css=getComputedStyle(el);
+        // O símbolo está em outro SVG, acima da bola. Subir o conjunto preserva essa ordem.
+        if (el.id === 'indicator') continue;
         if (css.position!=='static' || css.transform!=='none' || css.isolation==='isolate') elementos.add(el);
       }
     });
-    elementos.forEach(el => estado.camadas.push(el.animate(
-      [{zIndex:'2147483645'},{zIndex:'2147483645'}],{duration:1,fill:'both'}
-    )));
-    estado.fontes.filter(el=>el.matches('.nav-btn')).forEach(botao=>{
-      const wrapper=botao.closest('.navbar-wrapper');
-      if (!wrapper) return;
-      for(let el=botao;el && el!==document.body;el=el.parentElement) {
-        estado.camadas.push(el.animate([{zIndex:'2147483647'},{zIndex:'2147483647'}],{duration:1,fill:'both'}));
-        if(el===wrapper) break;
-        // Os outros ramos da navbar continuam desfocados na camada elevada.
-        [...el.parentElement.children].filter(irmao=>irmao!==el && !irmao.matches('.indicator')).forEach(irmao=>{
-          estado.camadas.push(irmao.animate([{filter:'blur(5px) brightness(.78)'},{filter:'blur(5px) brightness(.78)'}],{duration:1,fill:'both'}));
-        });
-      }
+    const barra = estado.fontes.find(el => el.id === 'indicator')?.closest('.navbar-wrapper');
+    elementos.forEach(el => {
+      const zIndex = el === barra ? '2147483647' : '2147483645';
+      estado.camadas.push(el.animate([{zIndex}, {zIndex}], {duration:1, fill:'both'}));
+    });
+    barra?.querySelectorAll('.bar, #na-barra').forEach(camada => {
+      const efeito = {filter:'blur(5px) brightness(.78)'};
+      estado.camadas.push(camada.animate([efeito, efeito], {duration:1, fill:'both'}));
     });
   }
 
@@ -7607,7 +8307,7 @@ const guiaSala = (() => {
     const fontes = estado.fontes.filter(visivel);
     const formas = fontes.map(el => {
       const r = el.getBoundingClientRect();
-      const navbar=el.matches('#btn-calendario, #bnt-proximo, #btn-material, #btn-config');
+      const navbar = el.id === 'indicator';
       return { r, navbar, contorno: contornoArredondado(el, r) };
     });
     // Os painéis originais são translúcidos: z-index sozinho não esconde o

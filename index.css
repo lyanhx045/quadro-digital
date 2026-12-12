@@ -174,37 +174,60 @@ body {
 /* ============================================================
    NAVBAR
    ============================================================ */
+
+/* As cópias de <use> também precisam ficar fora da transição global. */
+.navbar-wrapper, .navbar-wrapper *, .navbar-wrapper *::after,
+#perfil, #janela-cristal, g[id^="trilha-"] { transition: none; }
+
 .navbar-wrapper {
-  bottom: calc(5 * var(--valor-vh));
+  --raio-ponta: 25px;
+  --diametro-cristal: 52.5px;
   position: absolute;
+  bottom: calc(5 * var(--valor-vh));
   left: 50%;
-  transform: translateX(-50%);
   width: 350px;
   height: 60px;
+  contain: layout style;
+  isolation: isolate;
+  transform: translateX(-50%) scale(min(var(--escala-altura-interface), var(--escala-largura-navbar, 1)));
+  transform-origin: bottom center;
 }
 
-/* Barra branca fixa */
-.bar {
+/* A barra e as duas cópias dos ícones compartilham as coordenadas do SVG. */
+.bar, .simbolos, .nav-icons {
   position: absolute;
   inset: 0;
-  background: rgb(var(--cor-branco-claro));
-  border-radius: 25px;
-  border: 2px solid rgb(var(--cor-cinza-borda));
-  box-shadow: 5px 5px 10px rgba(var(--cor-sombra-apagada), 0.1);
 }
 
-/* Sombra real controlada */
-.bar::after {
-  content: "";
-  position: absolute;
-  left: 2.5%;
-  right: 2.5%;
-  bottom: -12px;
-  height: 18px;
-  background: rgba(var(--cor-principal-escuro), 0.45);
+.bar, .simbolos {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.superficie {
+  fill: rgb(var(--cor-branco-claro));
+  stroke: rgb(var(--cor-cinza-borda));
+  stroke-width: 4;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
+  filter: drop-shadow(5px 5px 5px rgba(var(--cor-sombra-apagada), 0.1));
+}
+
+.luz {
+  fill: rgb(var(--cor-principal-escuro));
+  transform-origin: 175px 49px;
   filter: blur(15px);
-  z-index: -1;
-  animation: shadow-pulse 3s ease-in-out infinite;
+  animation: shadow-pulse 3s ease-in-out -.75s infinite;
+}
+
+/* O ponto médio do pulso mantém a luz estável com o mouse na página. */
+.luz.com-mouse {
+  animation: none;
+  opacity: .9;
+  transform: scale(.975, 1.05);
+  filter: blur(13.75px);
 }
 
 @keyframes shadow-pulse {
@@ -220,65 +243,53 @@ body {
   }
 }
 
-.bar-cutout {
-  position: absolute;
-  width: 350px;
-  height: 60px;
-  overflow: hidden;
-  border-radius: 25px;
+/* As áreas de toque permanecem fixas durante a troca de ícones. */
+.nav-icons, .nav-btn {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
-/* SVG do recorte */
-.cutout {
-  position: absolute;
-  top: 0;
-  width: auto;
-  height: 33.3px;
-  transform: translateX(-50%) translateY(-0.5px);
-  transition: left 0.42s cubic-bezier(0.34, 1.45, 0.64, 1);
-  pointer-events: none;
-  z-index: 1;
-  fill: rgb(var(--cor-cinza-fundo));
-  will-change: left;
-}
-
-/* Ícones */
 .nav-icons {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-around;
-  padding: 0 25px;
-  z-index: 3;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 0 var(--raio-ponta);
+  place-items: center;
+  touch-action: manipulation;
+  clip-path: url(#limite-da-barra);
 }
 
-.nav-btn svg {
-  pointer-events: none;
+.nav-btn:focus-visible,
+.navbar-wrapper:has(.nav-btn.active:focus-visible) .indicator {
+  outline: 2px solid rgb(var(--cor-principal-escuro));
+  outline-offset: 2px;
 }
 
 .nav-btn {
-  background: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
   border: none;
-  cursor: pointer;
-  padding: 8px;
   border-radius: 50%;
-  stroke: rgb(var(--cor-letra));
-  stroke-width: 2.05;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: none;
+  cursor: pointer;
   outline: none;
-  position: relative;
-  transition:
-    transform 0.42s cubic-bezier(0.34, 1.45, 0.64, 1),
-    color     0.22s ease;
-  filter: drop-shadow(1.5px 1.5px 2px rgba(var(--cor-sombra-apagada), 0.2));
-  will-change: transform;
 }
 
-.nav-btn.active {
-  transform: translateY(-29.5px);
+.nav-btn.active { opacity: 0; pointer-events: none; }
+
+/* Um símbolo em movimento, visto através de duas janelas. */
+.simbolos {
+  stroke-width: 2.05;
+  z-index: 3;
+}
+
+#na-barra use {
+  stroke: rgb(var(--cor-letra));
+  filter: drop-shadow(1.5px 1.5px 2px rgba(var(--cor-sombra-apagada), 0.2));
+}
+
+#no-cristal use {
   stroke: rgb(var(--cor-branco-claro));
   filter: drop-shadow(0 0 3px rgba(var(--cor-branco-claro), 0.75));
 }
@@ -286,19 +297,22 @@ body {
 /* Bola de cristal */
 .indicator {
   position: absolute;
-  top: -26.5px;
-  width: 52.5px;
-  height: 52.5px;
+  top: calc(-.25px - var(--diametro-cristal)/2);
+  left: 50%;
+  width: var(--diametro-cristal);
+  height: var(--diametro-cristal);
   border-radius: 50%;
   overflow: visible;
-  pointer-events: none;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+  background: rgb(var(--cor-principal-claro));
   transform: translateX(-50%);
-  z-index: 1;
-  transition: left 0.42s cubic-bezier(0.34, 1.45, 0.64, 1);
+  z-index: 2;
   box-shadow:
     0 0 7.5px rgba(var(--cor-principal-claro), 0.45),
     0 0 18px  rgba(var(--cor-principal-claro), 0.25);
-  will-change: left;
+  will-change: transform;
 }
 
 .indicator::after {
@@ -313,15 +327,22 @@ body {
   z-index: 2;
 }
 
+.arrastando .indicator { cursor: grabbing; }
+
 #canvas-indicador {
   position: absolute;
-  top: 0;
-  left: 0;
+  inset: 0;
   width: 100%;
   height: 100%;
   border-radius: 50%;
   display: block;
+  pointer-events: none;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .luz { animation: none; }
+}
+
 
 
 /* ============================================================
@@ -6151,10 +6172,6 @@ li.erro-envio #entrada-link + .preview-link {
   transform-origin: top center;
 }
 
-.navbar-wrapper {
-  transform: translateX(-50%) scale(var(--escala-altura-interface));
-  transform-origin: bottom center;
-}
 
 .painel-lateral-dia {
   transform:

@@ -41,9 +41,9 @@
   <meta name="apple-mobile-web-app-title" content="Quadro Digital"/>
   <link rel="manifest" href="/manifest.json"/>
   <link rel="apple-touch-icon" href="/icons/icon-192.png"/>
-  <link rel="stylesheet" href="index.css?v=f6aa7195327e" />
-  <link rel="preload" href="index.css?v=f6aa7195327e" as="style">
-  <link rel="preload" href="index.js?v=538c6d8d1dc2" as="script">
+  <link rel="stylesheet" href="index.css?v=b62ef63866d9" />
+  <link rel="preload" href="index.css?v=b62ef63866d9" as="style">
+  <link rel="preload" href="index.js?v=7d427d828b00" as="script">
   <link rel="preload" href="https://raw.githubusercontent.com/lyanhx045/vexa/main/Vexa.ttf" as="font" crossorigin>
 <link rel="stylesheet" href="horario-professores.css?v=92a3724765f9" />
 <link rel="stylesheet" href="mencoes-atividades.css?v=d35fc8647743"><style>
@@ -338,65 +338,93 @@ window._bootQuadro={
 
 <!-- ══ Navbar ══════════════════════════════════════════════ -->
 <div class="navbar-wrapper">
-  <div class="bar"></div>
-    <div class="bar-cutout">
-      <svg class="cutout" id="recorte-svg-navbar" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1177 491">
-        <defs>
-          <!-- clip do fill: shape completa para o fill não vazar -->
-          <clipPath id="clip-navbar">
-            <path d="m10 6 27 27a326 326 0 0 1 84 119l34 76a322 322 0 0 0 42 67 612 612 0 0 0 163 136 704 704 0 0 0 125 44l56 8c12 2 90 1 104-1l28-5 26-5a203 203 0 0 0 44-13 413 413 0 0 0 148-80l15-12a722 722 0 0 0 69-75c9-11 36-53 42-65 22-45 21-43 30-70 10-27 12-32 18-42l35-49a588 588 0 0 1 56-60L583 5z"/>
-          </clipPath>
-        </defs>
-        <!-- fill que cobre o fundo -->
-        <path fill="rgb(var(--cor-cinza-fundo))" stroke="none"
-          d="m10 6 27 27a326 326 0 0 1 84 119l34 76a322 322 0 0 0 42 67 612 612 0 0 0 163 136 704 704 0 0 0 125 44l56 8c12 2 90 1 104-1l28-5 26-5a203 203 0 0 0 44-13 413 413 0 0 0 148-80l15-12a722 722 0 0 0 69-75c9-11 36-53 42-65 22-45 21-43 30-70 10-27 12-32 18-42l35-49a588 588 0 0 1 56-60L583 5z"/>
-        <!-- stroke com dasharray dinâmico para não aparecer nas pontas (zona do border-radius) -->
-        <path id="path-stroke-navbar" fill="none" stroke="rgb(var(--cor-cinza-borda))" stroke-width="50"
-          clip-path="url(#clip-navbar)"
-          d="m10 6 27 27a326 326 0 0 1 84 119l34 76a322 322 0 0 0 42 67 612 612 0 0 0 163 136 704 704 0 0 0 125 44l56 8c12 2 90 1 104-1l28-5 26-5a203 203 0 0 0 44-13 413 413 0 0 0 148-80l15-12a722 722 0 0 0 69-75c9-11 36-53 42-65 22-45 21-43 30-70 10-27 12-32 18-42l35-49a588 588 0 0 1 56-60"/>
-      </svg>
-    </div>
-  <div class="indicator" id="indicator">
-    <canvas id="canvas-indicador"></canvas>
-  </div>
-  <div class="nav-icons">
-    <button class="nav-btn" id="botao-navbar-adicionar" aria-label="Entrar como representante">
-      <svg xmlns="http://www.w3.org/2000/svg" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M5 12h14"/><path d="M12 5v14"/>
-      </svg>
-    </button>
-    <button class="nav-btn" id="bnt-proximo" aria-label="Atividades próximas">
-      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M8 2v4"/><path d="M12 2v4"/><path d="M16 2v4"/>
-        <rect width="16" height="18" x="4" y="4" rx="2"/>
-        <path d="M8 10h6"/><path d="M8 14h8"/><path d="M8 18h5"/>
-      </svg>
-    </button>
-    <button class="nav-btn active" id="btn-calendario" aria-label="Calendário">
-      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M3 20a2 2 0 0 0 2 2h10a2.4 2.4 0 0 0 1.706-.706l3.588-3.588A2.4 2.4 0 0 0 21 16V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2z"/>
-        <path d="M15 22v-5a1 1 0 0 1 1-1h5"/>
-        <path d="M8 2v4"/><path d="M16 2v4"/><path d="M3 10h18"/>
-      </svg>
-    </button>
-    <button class="nav-btn" id="btn-material" aria-label="Material">
-      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4 10a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>
-        <path d="M8 10h8"/><path d="M8 18h8"/>
-        <path d="M8 22v-6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v6"/>
-        <path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/>
-      </svg>
-    </button>
-    <button class="nav-btn" id="btn-config" aria-label="Configurações">
-      <svg xmlns="http://www.w3.org/2000/svg" width="22.5" height="22.5" viewBox="0 0 24 24" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/>
-        <path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/>
-        <path d="M8 10v4"/><path d="M8 12H3"/>
-      </svg>
-    </button>
-  </div>
-</div>
+    <svg class="bar" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <path id="perfil" fill-rule="evenodd" clip-rule="evenodd"/>
+        <clipPath id="limite-da-barra" clipPathUnits="userSpaceOnUse">
+          <use href="#perfil"/>
+        </clipPath>
+        <clipPath id="base-da-luz">
+          <rect x="10.75" y="40" width="328.5" height="18"/>
+        </clipPath>
+      </defs>
+      <g id="luz-interativa" opacity=".1" transform="translate(0 12)">
+        <g class="luz"><use href="#perfil" clip-path="url(#base-da-luz)"/></g>
+      </g>
+      <use class="superficie" href="#perfil"/>
+    </svg>
 
+    <div class="indicator" id="indicator">
+      <canvas id="canvas-indicador"></canvas>
+    </div>
+
+    <svg class="simbolos" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <g id="trilhas"></g>
+        <clipPath id="limite-cristal" clipPathUnits="userSpaceOnUse">
+          <circle id="janela-cristal"/>
+        </clipPath>
+      </defs>
+      <g id="na-barra" clip-path="url(#limite-da-barra)"></g>
+      <g id="no-cristal" clip-path="url(#limite-cristal)"></g>
+    </svg>
+
+    <nav class="nav-icons" aria-label="Quadro Digital">
+      <button type="button" class="nav-btn" id="botao-navbar-adicionar" aria-label="Entrar como representante">
+        <svg width="25" height="25" viewBox="0 0 24 24" fill="none"
+             stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 12h14"/>
+          <path d="M12 5v14"/>
+        </svg>
+      </button>
+
+      <button type="button" class="nav-btn" id="bnt-proximo" aria-label="Atividades próximas">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 2v4"/>
+          <path d="M12 2v4"/>
+          <path d="M16 2v4"/>
+          <rect width="16" height="18" x="4" y="4" rx="2"/>
+          <path d="M8 10h6"/>
+          <path d="M8 14h8"/>
+          <path d="M8 18h5"/>
+        </svg>
+      </button>
+      <button type="button" class="nav-btn active" id="btn-calendario" aria-label="Calendário">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 20a2 2 0 0 0 2 2h10a2.4 2.4 0 0 0 1.706-.706l3.588-3.588A2.4 2.4 0 0 0 21 16V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2z"/>
+          <path d="M15 22v-5a1 1 0 0 1 1-1h5"/>
+          <path d="M8 2v4"/>
+          <path d="M16 2v4"/>
+          <path d="M3 10h18"/>
+        </svg>
+      </button>
+      <button type="button" class="nav-btn" id="btn-material" aria-label="Material">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 10a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>
+          <path d="M8 10h8"/>
+          <path d="M8 18h8"/>
+          <path d="M8 22v-6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v6"/>
+          <path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/>
+        </svg>
+      </button>
+      <button type="button" class="nav-btn" id="btn-config" aria-label="Configurações">
+        <svg width="22.5" height="22.5" viewBox="0 0 24 24" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 5H3"/>
+          <path d="M12 19H3"/>
+          <path d="M14 3v4"/>
+          <path d="M16 17v4"/>
+          <path d="M21 12h-9"/>
+          <path d="M21 19h-5"/>
+          <path d="M21 5h-7"/>
+          <path d="M8 10v4"/>
+          <path d="M8 12H3"/>
+        </svg>
+      </button>
+    </nav>
+  </div>
 <!-- Dependências -->
 <script>
   // pdf.js carregado sob demanda (só quando o usuário abre um PDF)
@@ -456,7 +484,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
   finally{if(!recarregando)requestAnimationFrame(()=>requestAnimationFrame(()=>window._bootQuadro.esconder()));}
 });
 </script>
-<script src="index.js?v=538c6d8d1dc2" defer></script>
+<script src="index.js?v=7d427d828b00" defer></script>
 <script src="horario-professores.js?v=92a3724765f9" defer></script>
 <script src="mencoes-atividades.js?v=e9d665a58520" defer></script><script src="navegacao-links.js?v=aefd05f8c08b" defer></script><script src="halloween-atividade.js?v=bb4a90a3fea1" defer></script><script src="pixel-efeito.js?v=05a370d4de77" defer></script><script src="minecraft-atividade.js?v=2cc7a7424e22" defer></script><script src="jiesc-atividade.js?v=c1718c1376dc" defer></script><script src="chocolate-gotas.js?v=6b2f02114601" defer></script><script src="chocolate-sabores.js?v=8c207904ebca" defer></script><script src="chocolate-atividade.js?v=08e60a540ac4" defer></script></body>
 </html>
