@@ -1579,124 +1579,179 @@ function formatarDataParaComparacao(dia, mes, ano) {
 }
 
 
-/* ══════════════════════════════════════════════════════════
-   Tema salvo — aplica ANTES da cor para que os toms de cor
-   do tema escuro já estejam disponíveis quando a cor for lida
-   ══════════════════════════════════════════════════════════ */
-(function aplicarTemaSalvoNoLoad() {
-  try {
-    const _s = localStorage.getItem('cfg-modo-tema');
-    if (_s === null) return;
-    const _n = parseInt(_s, 10);
-    if (isNaN(_n) || _n < 0 || _n > 2) return;
+const nomesTons = [
+  'azul','roxo','rosa','vermelho','ciano','musgo',
+  'cinza','laranja','marinho','verde','marrom','amarelo'
+];
 
-    const _prefereDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const _deveEscuro  = _n === 2 || (_n === 1 && _prefereDark);
-    if (!_deveEscuro) return;
+// O tema é do documento. Montar ou desmontar o painel não deve reaplicá-lo.
+const temaQuadro = (() => {
+  const root = document.documentElement;
+  const sistema = matchMedia('(prefers-color-scheme: dark)');
+  const reduzir = matchMedia('(prefers-reduced-motion: reduce)');
+  const folha = document.createElement('style');
+  folha.id = 'cfg-tema-escuro';
+  document.head.appendChild(folha);
 
-    const _DARK_VARS = `
-      --cor-fundo:              18, 18, 22;
-      --cor-letra:              210, 220, 235;
-      --cor-letra-apagada:      120, 132, 148;
-      --cor-sombra-apagada:     0, 0, 0;
-      --cor-branco:             255, 255, 255;
-      --cor-branco-fraco:       30, 32, 40;
-      --cor-branco-claro:       26, 28, 35;
-      --cor-branco-medio:       22, 24, 30;
-      --cor-branco-escuro:      60, 68, 82;
-      --cor-cinza-borda:        22, 22, 27;
-      --cor-icone-senha:        90, 100, 115;
-      --cor-cinza-fundo:        15, 16, 20;
-      --cor-relevo-claro:       26, 28, 35;
-      --cor-relevo-material:    23, 25, 30;
-      --cor-fill-drive:         51, 41, 24;
-      --cor-inset-escuro:       0, 0, 0;
-      --cor-inset-claro:        80, 100, 130;
-      --cor-overlay-escuro:     0, 0, 0;
-      --cor-overlay-calendario: 0, 0, 0;
-      --tom-azul-escuro:        30, 100, 200;
-      --tom-azul-claro:         70, 145, 255;
-      --tom-roxo-escuro:        140, 75, 170;
-      --tom-roxo-claro:         165, 115, 220;
-      --tom-rosa-escuro:        220, 85, 175;
-      --tom-rosa-claro:         240, 120, 210;
-      --tom-vermelho-escuro:    170, 45, 30;
-      --tom-vermelho-claro:     220, 80, 65;
-      --tom-ciano-escuro:       0, 165, 175;
-      --tom-ciano-claro:        30, 200, 215;
-      --tom-musgo-escuro:       80, 115, 85;
-      --tom-musgo-claro:        100, 165, 155;
-      --tom-cinza-escuro:       120, 120, 125;
-      --tom-cinza-claro:        170, 170, 175;
-      --tom-laranja-escuro:     230, 120, 55;
-      --tom-laranja-claro:      255, 165, 115;
-      --tom-marinho-escuro:     20, 70, 155;
-      --tom-marinho-claro:      40, 105, 200;
-      --tom-verde-escuro:       80, 175, 95;
-      --tom-verde-claro:        100, 210, 145;
-      --tom-marrom-escuro:      170, 85, 35;
-      --tom-marrom-claro:       190, 135, 95;
-      --tom-amarelo-escuro:     235, 145, 10;
-      --tom-amarelo-claro:      255, 195, 30;
-      --cor-erro-claro:         55, 18, 18;
-      --text-shadow-apagado:    -1.5px 2px 2px rgba(var(--cor-inset-claro), 0.2);
-      --text-shadow-letra:       1.5px 1.5px 2px rgba(var(--cor-sombra-apagada), 0.45);
-      --text-shadow-branco:      0 0 3px rgba(var(--cor-branco-claro), 0.4);
-    `;
-    const _DARK_DIA_VARS = `
-      .dia-prova   { --rgb1: var(--cor-prova-claro) !important;         --rgb2: var(--cor-prova) !important; }
-      .dia-teste   { --rgb1: var(--cor-teste-claro) !important;         --rgb2: var(--cor-teste) !important; }
-      .dia-projeto { --rgb1: var(--cor-projeto-claro) !important;       --rgb2: var(--cor-projeto) !important; }
-      .dia-tarefa  { --rgb1: var(--cor-tarefa-claro) !important;        --rgb2: var(--cor-tarefa) !important; }
-      .dia-evento { --rgb1: var(--cor-evento-claro) !important; --rgb2: var(--cor-evento) !important; }
-    `;
+  const _DARK_VARS = `
+    --cor-fundo:              18, 18, 22;
+    --cor-letra:              210, 220, 235;
+    --cor-letra-apagada:      120, 132, 148;
+    --cor-sombra-apagada:     0, 0, 0;
+    --cor-branco:             255, 255, 255;
+    --cor-branco-fraco:       30, 32, 40;
+    --cor-branco-claro:       26, 28, 35;
+    --cor-branco-medio:       22, 24, 30;
+    --cor-branco-escuro:      60, 68, 82;
+    --cor-cinza-borda:        22, 22, 27;
+    --cor-icone-senha:        90, 100, 115;
+    --cor-cinza-fundo:        15, 16, 20;
+    --cor-relevo-claro:       26, 28, 35;
+    --cor-relevo-material:    23, 25, 30;
+    --cor-fill-drive:         51, 41, 24;
+    --cor-inset-escuro:       0, 0, 0;
+    --cor-inset-claro:        80, 100, 130;
+    --cor-overlay-escuro:     0, 0, 0;
+    --cor-overlay-calendario: 0, 0, 0;
+    --tom-azul-escuro:        30, 100, 200;
+    --tom-azul-claro:         70, 145, 255;
+    --tom-roxo-escuro:        140, 75, 170;
+    --tom-roxo-claro:         165, 115, 220;
+    --tom-rosa-escuro:        220, 85, 175;
+    --tom-rosa-claro:         240, 120, 210;
+    --tom-vermelho-escuro:    170, 45, 30;
+    --tom-vermelho-claro:     220, 80, 65;
+    --tom-ciano-escuro:       0, 165, 175;
+    --tom-ciano-claro:        30, 200, 215;
+    --tom-musgo-escuro:       80, 115, 85;
+    --tom-musgo-claro:        100, 165, 155;
+    --tom-cinza-escuro:       120, 120, 125;
+    --tom-cinza-claro:        170, 170, 175;
+    --tom-laranja-escuro:     230, 120, 55;
+    --tom-laranja-claro:      255, 165, 115;
+    --tom-marinho-escuro:     20, 70, 155;
+    --tom-marinho-claro:      40, 105, 200;
+    --tom-verde-escuro:       80, 175, 95;
+    --tom-verde-claro:        100, 210, 145;
+    --tom-marrom-escuro:      170, 85, 35;
+    --tom-marrom-claro:       190, 135, 95;
+    --tom-amarelo-escuro:     235, 145, 10;
+    --tom-amarelo-claro:      255, 195, 30;
+    --cor-erro-claro:         55, 18, 18;
+    --text-shadow-apagado:    -1.5px 2px 2px rgba(var(--cor-inset-claro), 0.2);
+    --text-shadow-letra:       1.5px 1.5px 2px rgba(var(--cor-sombra-apagada), 0.45);
+    --text-shadow-branco:      0 0 3px rgba(var(--cor-branco-claro), 0.4);
+  `;
+  const _DARK_DIA_VARS = `
+    .dia-prova   { --rgb1: var(--cor-prova-claro) !important;         --rgb2: var(--cor-prova) !important; }
+    .dia-teste   { --rgb1: var(--cor-teste-claro) !important;         --rgb2: var(--cor-teste) !important; }
+    .dia-projeto { --rgb1: var(--cor-projeto-claro) !important;       --rgb2: var(--cor-projeto) !important; }
+    .dia-tarefa  { --rgb1: var(--cor-tarefa-claro) !important;        --rgb2: var(--cor-tarefa) !important; }
+    .dia-evento { --rgb1: var(--cor-evento-claro) !important; --rgb2: var(--cor-evento) !important; }
+  `;
+  const cssEscuro = ':root {' + _DARK_VARS + '} ' + _DARK_DIA_VARS;
 
-    // Injeta o <style> com id fixo — o mesmo usado por _aplicarTema() mais tarde,
-    // então quando o painel de config montar, ele apenas sobrescreve o conteúdo.
-    let _el = document.getElementById('cfg-tema-escuro');
-    if (!_el) {
-      _el = document.createElement('style');
-      _el.id = 'cfg-tema-escuro';
-      document.head.appendChild(_el);
+  function ler(chave, total) {
+    try {
+      const n = Number(localStorage.getItem(chave));
+      if (Number.isInteger(n) && n >= 0 && n < total) return n;
+    } catch {}
+    return 0;
+  }
+
+  let modo = ler('cfg-modo-tema', 3);
+  let cor = ler('cfg-cor-paleta', nomesTons.length);
+  const usarEscuro = () => modo === 2 || (modo === 1 && sistema.matches);
+  let escuro = usarEscuro();
+  let transicao = null;
+  let fimSimples;
+
+  function vincularCor() {
+    const tom = 'var(--tom-' + nomesTons[cor];
+    root.style.setProperty('--cor-principal-escuro', tom + '-escuro)');
+    root.style.setProperty('--cor-principal-claro', tom + '-claro)');
+  }
+
+  function atualizarCristal(imediato) {
+    if (!window.atualizarCorCristal || root.dataset.paletaArcoiris) return;
+    const estilo = getComputedStyle(root);
+    const lerTom = nome => estilo.getPropertyValue(nome).split(',').map(Number);
+    window.atualizarCorCristal(lerTom('--cor-principal-escuro'), lerTom('--cor-principal-claro'), imediato);
+  }
+
+  function selecionarCor(indice) {
+    cor = indice;
+    try { localStorage.setItem('cfg-cor-paleta', String(cor)); } catch {}
+    vincularCor();
+    atualizarCristal(false);
+    atualizarFavicon(cor);
+  }
+
+  function trocar(mover) {
+    const destino = usarEscuro();
+    const animar = !reduzir.matches && !document.hidden;
+    transicao?.skipTransition();
+    transicao = null;
+    delete root.dataset.trocaTema;
+    if (escuro === destino) {
+      mover?.(animar, false);
+      return;
     }
-    _el.textContent = `:root { ${_DARK_VARS} } ${_DARK_DIA_VARS}`;
-  } catch(e) {}
-})();
 
+    // Atualiza as cores de uma vez. A fusão das duas telas fica no compositor.
+    const aplicar = capturar => {
+      mover?.(animar, capturar);
+      escuro = destino;
+      folha.textContent = escuro ? cssEscuro : '';
+      atualizarCristal(capturar || !animar);
+    };
 
-/* ══════════════════════════════════════════════════════════
-   Cor salva — aplica no carregamento antes da bola de cristal
-   ══════════════════════════════════════════════════════════ */
-(function aplicarCorSalvaNoLoad() {
-  try {
-    const _saved = localStorage.getItem('cfg-cor-paleta');
-    if (_saved === null) return;
-    const _n = parseInt(_saved, 10);
-    if (isNaN(_n) || _n < 0) return;
-    // A paleta é montada em ordem fixa em montarPainelConfig
-    const _NOMES_TOM = [
-      'azul','roxo','rosa','vermelho','ciano','musgo',
-      'cinza','laranja','marinho','verde','marrom','amarelo'
-    ];
-    if (_n >= _NOMES_TOM.length) return;
-    const st   = getComputedStyle(document.documentElement);
-    const nome = _NOMES_TOM[_n];
-    const escuro = st.getPropertyValue(`--tom-${nome}-escuro`).trim();
-    const claro  = st.getPropertyValue(`--tom-${nome}-claro`).trim();
-    if (!escuro || !claro) return;
-    document.documentElement.style.setProperty('--cor-principal-escuro', escuro);
-    document.documentElement.style.setProperty('--cor-principal-claro',  claro);
-  } catch(e) {}
+    finalizarTrocaCor();
+    if (!animar || !document.startViewTransition) {
+      root.dataset.trocaTema = animar ? 'simples' : 'imediata';
+      aplicar(false);
+      clearTimeout(fimSimples);
+      fimSimples = setTimeout(() => delete root.dataset.trocaTema, animar ? 320 : 0);
+      return;
+    }
+
+    clearTimeout(fimSimples);
+    root.dataset.trocaTema = 'inicio';
+    const atual = document.startViewTransition(() => {
+      if (transicao !== atual) return;
+      root.dataset.trocaTema = 'captura';
+      aplicar(true);
+    });
+    transicao = atual;
+    atual.ready.then(() => {
+      if (transicao === atual) root.dataset.trocaTema = 'animando';
+    }, () => {}); // skipTransition rejeita ready quando há outra seleção.
+    atual.finished.finally(() => {
+      if (transicao !== atual) return;
+      transicao = null;
+      delete root.dataset.trocaTema;
+    });
+  }
+
+  if (escuro) folha.textContent = cssEscuro;
+  vincularCor();
+  sistema.addEventListener('change', () => { if (modo === 1) trocar(); });
+  return {
+    get modo() { return modo; },
+    get cor() { return cor; },
+    selecionarCor,
+    selecionarModo(novo, mover) {
+      modo = novo;
+      try { localStorage.setItem('cfg-modo-tema', String(modo)); } catch {}
+      trocar(mover);
+    }
+  };
 })();
 
 /* ══════════════════════════════════════════════════════════
    Favicon — usa --cor-principal-escuro e --cor-principal-claro
    ══════════════════════════════════════════════════════════ */
 function atualizarFavicon(idxOverride) {
-  const _NOMES_TOM = [
-    'azul','roxo','rosa','vermelho','ciano','musgo',
-    'cinza','laranja','marinho','verde','marrom','amarelo'
-  ];
   const _TOMS = {
     azul:      ['10,80,165',  '0,110,205',  '30,100,200', '70,145,255' ],
     roxo:      ['119,55,145', '129,85,185', '140,75,170', '165,115,220'],
@@ -1715,7 +1770,7 @@ function atualizarFavicon(idxOverride) {
   let nome = 'azul';
   try {
     const _n = (idxOverride !== undefined) ? idxOverride : parseInt(localStorage.getItem('cfg-cor-paleta'), 10);
-    if (!isNaN(_n) && _n >= 0 && _n < _NOMES_TOM.length) nome = _NOMES_TOM[_n];
+    if (!isNaN(_n) && _n >= 0 && _n < nomesTons.length) nome = nomesTons[_n];
   } catch(e) {}
 
   const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -2066,14 +2121,52 @@ const _cfgEaseOut   = t => 1 - Math.pow(1 - t, 3);
 function _cfgHasPlus(idx)    { return _CFG_STATES[idx].extras.includes(_CFG_PLUS_V); }
 function _cfgNakedExtras(idx){ return _CFG_STATES[idx].extras.filter(d => d !== _CFG_PLUS_V && d !== _CFG_PLUS_H); }
 
+// Amostra os três contornos em pequenas parcelas, fora do clique. A biblioteca
+// aceita esses pontos diretamente, sem medir cada curva a cada troca de modo.
+const contornosModo = new Map();
+function prepararContornosModo() {
+  if (contornosModo.size) return;
+  const caminho = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const agendar = (window.requestIdleCallback || window.requestAnimationFrame).bind(window);
+  let indice = 0;
+  function preparar() {
+    const d = _CFG_STATES[indice].main;
+    caminho.setAttribute('d', d);
+    const comprimento = caminho.getTotalLength();
+    const total = Math.ceil(comprimento * 2);
+    const pontos = [];
+    function medir() {
+      const fim = performance.now() + 3;
+      do {
+        const p = caminho.getPointAtLength(comprimento * pontos.length / total);
+        pontos.push([p.x, p.y]);
+      } while (pontos.length < total && performance.now() < fim);
+      if (pontos.length < total) return agendar(medir);
+      contornosModo.set(d, pontos);
+      if (++indice < _CFG_STATES.length) agendar(preparar);
+    }
+    medir();
+  }
+  agendar(preparar);
+}
+
+const interpolacoesModo = new Map();
 function _cfgSafeInterp(a, b) {
-  try { return (typeof flubber !== 'undefined') ? flubber.interpolate(a, b, { maxSegmentLength: 0.5 }) : t => t < 0.5 ? a : b; }
-  catch(e) { return t => t < 0.5 ? a : b; }
+  const chave = a + '|' + b;
+  if (!interpolacoesModo.has(chave)) {
+    if (typeof flubber === 'undefined') return t => t < .5 ? a : b;
+    try {
+      const inicio = contornosModo.get(a) || a;
+      const fim = contornosModo.get(b) || b;
+      interpolacoesModo.set(chave, flubber.interpolate(inicio, fim, { maxSegmentLength: 1 }));
+    } catch { return t => t < .5 ? a : b; }
+  }
+  return interpolacoesModo.get(chave);
 }
 
 /* ── Montagem do painel de configurações ── */
 // Durante a troca da paleta, só as propriedades visuais de cor usam um tempo comum.
-(() => {
+const finalizarTrocaCor = (() => {
   const root=document.documentElement;
   let fim=0;
   const estilo=document.createElement('style');estilo.id='transicoes-cor-paleta';
@@ -2103,12 +2196,19 @@ function _cfgSafeInterp(a, b) {
     if(regra.cssRules&&regra.conditionText)return `${regra.cssText.slice(0,regra.cssText.indexOf('{'))}{${regras(regra.cssRules)}}`;
     return '';
   }).join('\n');}
+  function finalizarTrocaCor() {
+    if (!root.hasAttribute('data-trocando-cor')) return;
+    clearTimeout(fim);
+    delete root.dataset.trocandoCor;
+    restaurar();
+  }
   window._sincronizarTrocaCor=()=>{
     if(!estilo.isConnected){estilo.textContent=[...document.styleSheets].map(sheet=>{try{return regras(sheet.cssRules);}catch{return '';}}).join('\n');document.head.append(estilo);}
     root.dataset.trocandoCor='';clearTimeout(fim);completar();
-    fim=setTimeout(()=>{if(!root.dataset.paletaArcoiris){delete root.dataset.trocandoCor;restaurar();}},500);
+    fim=setTimeout(()=>{if(!root.dataset.paletaArcoiris) finalizarTrocaCor();},500);
   };
   document.addEventListener('click',e=>{if(e.target.closest?.('[id^="cfg-esfera-"]'))window._sincronizarTrocaCor();},true);
+  return finalizarTrocaCor;
 })();
 
 // Easter egg da paleta: todas as cores, seguidas de três segundos de espera.
@@ -2156,24 +2256,6 @@ function _cfgSafeInterp(a, b) {
 
 function montarPainelConfig() {
   const NS   = 'http://www.w3.org/2000/svg';
-  const root = document.documentElement;
-  const st   = getComputedStyle(root);
-  const parseRgb = v => st.getPropertyValue(v).trim().split(',').map(Number);
-
-  const PALETA = [
-    [parseRgb('--tom-azul-escuro'),     parseRgb('--tom-azul-claro')    ],
-    [parseRgb('--tom-roxo-escuro'),     parseRgb('--tom-roxo-claro')    ],
-    [parseRgb('--tom-rosa-escuro'),     parseRgb('--tom-rosa-claro')    ],
-    [parseRgb('--tom-vermelho-escuro'), parseRgb('--tom-vermelho-claro')],
-    [parseRgb('--tom-ciano-escuro'),    parseRgb('--tom-ciano-claro')   ],
-    [parseRgb('--tom-musgo-escuro'),    parseRgb('--tom-musgo-claro')   ],
-    [parseRgb('--tom-cinza-escuro'),    parseRgb('--tom-cinza-claro')   ],
-    [parseRgb('--tom-laranja-escuro'),  parseRgb('--tom-laranja-claro') ],
-    [parseRgb('--tom-marinho-escuro'),  parseRgb('--tom-marinho-claro') ],
-    [parseRgb('--tom-verde-escuro'),    parseRgb('--tom-verde-claro')   ],
-    [parseRgb('--tom-marrom-escuro'),   parseRgb('--tom-marrom-claro')  ],
-    [parseRgb('--tom-amarelo-escuro'),  parseRgb('--tom-amarelo-claro') ],
-  ];
 
   // A ordem visual é independente dos índices salvos em cfg-cor-paleta.
   const ORDEM_PALETA = [
@@ -2268,7 +2350,7 @@ function montarPainelConfig() {
   }
 
   // ── Morfismo ──
-  let cfgCurrent = 0, cfgGen = 0;
+  let cfgCurrent = temaQuadro.modo, cfgGen = 0;
 
   function animateMorph(from, to, gen) {
     const mainInterp  = _cfgSafeInterp(_CFG_STATES[from].main, _CFG_STATES[to].main);
@@ -2288,6 +2370,7 @@ function montarPainelConfig() {
 
     const start = performance.now();
     function frame(now) {
+      if (gen !== cfgGen || !indicatorEl.isConnected) return;
       const raw = Math.min((now - start) / _CFG_DUR, 1);
       const t   = _cfgEaseInOut(raw);
       setP(0, mainInterp(t), 1);
@@ -2299,158 +2382,31 @@ function montarPainelConfig() {
       fromExtras.forEach((d,i) => { const lt = Math.min(raw/0.65,1); setP(3+i, collapseI[i](_cfgEaseIn(lt)), 1-_cfgEaseIn(lt)); });
       toExtras.forEach((d,i)   => { const lt = Math.max(0,(raw-0.35)/0.65); setP(3+fromExtras.length+i, expandI[i](_cfgEaseOut(lt)), _cfgEaseOut(lt)); });
 
-      if (raw < 1 && gen === cfgGen) requestAnimationFrame(frame);
-      else if (gen === cfgGen) applyStatic(to);
+      if (raw < 1) requestAnimationFrame(frame);
+      else applyStatic(to);
     }
     requestAnimationFrame(frame);
   }
 
-  // ── Tema escuro — variáveis injetadas via <style> ──
-  const _DARK_VARS = `
-    --cor-fundo:              18, 18, 22;
-    --cor-letra:              210, 220, 235;
-    --cor-letra-apagada:      120, 132, 148;
-    --cor-sombra-apagada:     0, 0, 0;
-    --cor-branco:             255, 255, 255;
-    --cor-branco-fraco:       30, 32, 40;
-    --cor-branco-claro:       26, 28, 35;
-    --cor-branco-medio:       22, 24, 30;
-    --cor-branco-escuro:      60, 68, 82;
-    --cor-cinza-borda:        22, 22, 27;
-    --cor-icone-senha:        90, 100, 115;
-    --cor-cinza-fundo:        15, 16, 20;
-    --cor-relevo-claro:       26, 28, 35;
-    --cor-relevo-material:    23, 25, 30;
-    --cor-fill-drive:         51, 41, 24;
-    --cor-inset-escuro:       0, 0, 0;
-    --cor-inset-claro:        80, 100, 130;
-    --cor-overlay-escuro:     0, 0, 0;
-    --cor-overlay-calendario: 0, 0, 0;
-    --tom-azul-escuro:        30, 100, 200;
-    --tom-azul-claro:         70, 145, 255;
-    --tom-roxo-escuro:        140, 75, 170;
-    --tom-roxo-claro:         165, 115, 220;
-    --tom-rosa-escuro:        220, 85, 175;
-    --tom-rosa-claro:         240, 120, 210;
-    --tom-vermelho-escuro:    170, 45, 30;
-    --tom-vermelho-claro:     220, 80, 65;
-    --tom-ciano-escuro:       0, 165, 175;
-    --tom-ciano-claro:        30, 200, 215;
-    --tom-musgo-escuro:       80, 115, 85;
-    --tom-musgo-claro:        100, 165, 155;
-    --tom-cinza-escuro:       120, 120, 125;
-    --tom-cinza-claro:        170, 170, 175;
-    --tom-laranja-escuro:     230, 120, 55;
-    --tom-laranja-claro:      255, 165, 115;
-    --tom-marinho-escuro:     20, 70, 155;
-    --tom-marinho-claro:      40, 105, 200;
-    --tom-verde-escuro:       80, 175, 95;
-    --tom-verde-claro:        100, 210, 145;
-    --tom-marrom-escuro:      170, 85, 35;
-    --tom-marrom-claro:       190, 135, 95;
-    --tom-amarelo-escuro:     235, 145, 10;
-    --tom-amarelo-claro:      255, 195, 30;
-    --cor-erro-claro:         55, 18, 18;
-    --text-shadow-apagado:    -1.5px 2px 2px rgba(var(--cor-inset-claro), 0.2);
-    --text-shadow-letra:       1.5px 1.5px 2px rgba(var(--cor-sombra-apagada), 0.45);
-    --text-shadow-branco:      0 0 3px rgba(var(--cor-branco-claro), 0.4);
-  `;
-
-  const _DARK_DIA_VARS = `
-    .dia-prova   { --rgb1: var(--cor-prova-claro) !important;         --rgb2: var(--cor-prova) !important; }
-    .dia-teste   { --rgb1: var(--cor-teste-claro) !important;         --rgb2: var(--cor-teste) !important; }
-    .dia-projeto { --rgb1: var(--cor-projeto-claro) !important;       --rgb2: var(--cor-projeto) !important; }
-    .dia-tarefa  { --rgb1: var(--cor-tarefa-claro) !important;        --rgb2: var(--cor-tarefa) !important; }
-      .dia-evento { --rgb1: var(--cor-evento-claro) !important; --rgb2: var(--cor-evento) !important; }
-  `;
-
-  // Reutiliza o elemento já criado pela IIFE de inicialização (se existir)
-  let _darkStyleEl = document.getElementById('cfg-tema-escuro') || null;
-
-  function _aplicarTema(modo) {
-    // modo: 0=claro, 1=sistema, 2=escuro
-    const prefereDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const deveEscuro  = modo === 2 || (modo === 1 && prefereDark);
-
-    if (deveEscuro) {
-      if (!_darkStyleEl) {
-        _darkStyleEl = document.createElement('style');
-        _darkStyleEl.id = 'cfg-tema-escuro';
-        document.head.appendChild(_darkStyleEl);
-      }
-      _darkStyleEl.textContent = `:root { ${_DARK_VARS} } ${_DARK_DIA_VARS}`;
-    } else {
-      if (_darkStyleEl) { _darkStyleEl.textContent = ''; }
-    }
-
-    // Reatualiza a paleta de cores do painel (toms mudam entre claro/escuro)
-    const st2 = getComputedStyle(document.documentElement);
-    const parseRgb2 = v => st2.getPropertyValue(v).trim().split(',').map(Number);
-    const novasPaleta = [
-      [parseRgb2('--tom-azul-escuro'),     parseRgb2('--tom-azul-claro')    ],
-      [parseRgb2('--tom-roxo-escuro'),     parseRgb2('--tom-roxo-claro')    ],
-      [parseRgb2('--tom-rosa-escuro'),     parseRgb2('--tom-rosa-claro')    ],
-      [parseRgb2('--tom-vermelho-escuro'), parseRgb2('--tom-vermelho-claro')],
-      [parseRgb2('--tom-ciano-escuro'),    parseRgb2('--tom-ciano-claro')   ],
-      [parseRgb2('--tom-musgo-escuro'),    parseRgb2('--tom-musgo-claro')   ],
-      [parseRgb2('--tom-cinza-escuro'),    parseRgb2('--tom-cinza-claro')   ],
-      [parseRgb2('--tom-laranja-escuro'),  parseRgb2('--tom-laranja-claro') ],
-      [parseRgb2('--tom-marinho-escuro'),  parseRgb2('--tom-marinho-claro') ],
-      [parseRgb2('--tom-verde-escuro'),    parseRgb2('--tom-verde-claro')   ],
-      [parseRgb2('--tom-marrom-escuro'),   parseRgb2('--tom-marrom-claro')  ],
-      [parseRgb2('--tom-amarelo-escuro'),  parseRgb2('--tom-amarelo-claro') ],
-    ];
-    // Gradiente e --esfera-claro das esferas agora vivem 100% no CSS —
-    // as variáveis --tom-*-claro/escuro no :root são suficientes.
-
-    // Reaplica cor principal salva com os novos toms
-    try {
-      const idxSalvo = parseInt(localStorage.getItem('cfg-cor-paleta') || '0', 10);
-      const idx = (!isNaN(idxSalvo) && idxSalvo >= 0 && idxSalvo < novasPaleta.length) ? idxSalvo : 0;
-      root.style.setProperty('--cor-principal-escuro', novasPaleta[idx][0].join(', '));
-      root.style.setProperty('--cor-principal-claro',  novasPaleta[idx][1].join(', '));
-      if (typeof window.atualizarCorCristal === 'function') {
-        window.atualizarCorCristal(novasPaleta[idx][0], novasPaleta[idx][1]);
-      }
-      if (typeof atualizarFavicon === 'function') atualizarFavicon();
-    } catch(e) {}
-
-    try { localStorage.setItem('cfg-modo-tema', String(modo)); } catch(e) {}
-  }
-
-  // Ouve mudança de preferência do sistema enquanto estiver no modo "sistema"
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    if (cfgCurrent === 1) _aplicarTema(1);
-  });
-
   function selectState(next) {
     if (next === cfgCurrent) return;
     const prev = cfgCurrent;
-    cfgGen++;
+    const gen = ++cfgGen;
     cfgCurrent = next;
-    document.querySelectorAll('[data-cfg-idx]').forEach(el => el.setAttribute('aria-pressed', String(Number(el.dataset.cfgIdx) === next)));
-    positionIndicator(next, true);
-    animateMorph(prev, next, cfgGen);
-    _aplicarTema(next);
+    document.querySelectorAll('[data-cfg-idx]').forEach(el => {
+      el.setAttribute('aria-pressed', String(Number(el.dataset.cfgIdx) === next));
+    });
+    temaQuadro.selecionarModo(next, (animar, captura) => {
+      if (!indicatorEl.isConnected || gen !== cfgGen) return;
+      positionIndicator(next, animar && !captura);
+      if (animar) animateMorph(prev, next, gen);
+      else applyStatic(next);
+    });
   }
 
-  // ── Inicializar slider ──
   function initSlider() {
-    // Restaura modo salvo
-    let _modoSalvo = 0;
-    try {
-      const _s = localStorage.getItem('cfg-modo-tema');
-      if (_s !== null) {
-        const _n = parseInt(_s, 10);
-        if (!isNaN(_n) && _n >= 0 && _n <= 2) _modoSalvo = _n;
-      }
-    } catch(e) {}
-
-    cfgCurrent = _modoSalvo;
-    applyStatic(_modoSalvo);
-    positionIndicator(_modoSalvo, false);
-    _aplicarTema(_modoSalvo);
-
+    applyStatic(cfgCurrent);
+    positionIndicator(cfgCurrent, false);
     [0,1,2].forEach(i => {
       const controle = document.getElementById('cfg-icone-' + i);
       habilitarBotao(controle, ['Modo claro', 'Tema do sistema', 'Modo escuro'][i]);
@@ -2460,54 +2416,25 @@ function montarPainelConfig() {
   }
 
   // ── Esferas de cor ──
-  let esferaAtual = null;
-  function selecionarCor(escuro, claro, el, idx) {
-    root.style.setProperty('--cor-principal-escuro', escuro.join(', '));
-    root.style.setProperty('--cor-principal-claro',  claro.join(', '));
+  let esferaAtual;
+  function destacarCor(el) {
     esferaAtual?.setAttribute('aria-pressed', 'false');
+    esferaAtual?.classList.remove('tom-atual');
     el.setAttribute('aria-pressed', 'true');
-    if (esferaAtual) esferaAtual.classList.remove('tom-atual');
     el.classList.add('tom-atual');
     esferaAtual = el;
-    if (typeof window.atualizarCorCristal === 'function') {
-      window.atualizarCorCristal(escuro, claro);
-    }
-    if (typeof atualizarFavicon === 'function') atualizarFavicon(idx);
-    if (idx !== undefined) {
-      try { localStorage.setItem('cfg-cor-paleta', String(idx)); } catch(e) {}
-    }
   }
 
-  // Lê o índice salvo (padrão 0)
-  let _idxCorSalva = 0;
-  try {
-    const _saved = localStorage.getItem('cfg-cor-paleta');
-    if (_saved !== null) {
-      const _n = parseInt(_saved, 10);
-      if (!isNaN(_n) && _n >= 0 && _n < PALETA.length) _idxCorSalva = _n;
-    }
-  } catch(e) {}
-
-  // Gradiente, rotação e --esfera-claro agora vivem 100% no CSS
-  // (ver seção "ESFERAS DE COR" em navbar.css)
-  const nomesCores = ['Azul','Roxo','Rosa','Vermelho','Ciano','Musgo','Cinza','Laranja','Marinho','Verde','Marrom','Amarelo'];
-  PALETA.forEach(([escuro, claro], i) => {
-    const el = document.getElementById(`cfg-esfera-${i}`);
-    if (!el) return;
-    habilitarBotao(el, nomesCores[i]);
+  nomesTons.forEach((nome, i) => {
+    const el = document.getElementById('cfg-esfera-' + i);
+    habilitarBotao(el, nome[0].toUpperCase() + nome.slice(1));
     el.setAttribute('aria-pressed', 'false');
+    if (i === temaQuadro.cor) destacarCor(el);
     el.addEventListener('click', () => {
-      selecionarCor(escuro, claro, el, i);
+      destacarCor(el);
+      temaQuadro.selecionarCor(i);
     });
   });
-
-  // Restaura a cor salva
-  setTimeout(() => {
-    const [_escuroSalvo, _claroSalvo] = PALETA[_idxCorSalva];
-    const _elSalva = document.getElementById(`cfg-esfera-${_idxCorSalva}`);
-    if (!_elSalva) return;
-    selecionarCor(_escuroSalvo, _claroSalvo, _elSalva, _idxCorSalva);
-  }, 0);
 
   // ── Botões sala/casa ──
   function _sincronizarBotoesExibicao() {
@@ -2546,13 +2473,15 @@ function montarPainelConfig() {
   if (_btnExibirCasa) _btnExibirCasa.addEventListener('click', () => _toggleExibicao('casa'));
   _sincronizarBotoesExibicao();
 
-  // ── Carrega flubber se necessário e inicializa ──
-  if (typeof flubber !== 'undefined') {
-    initSlider();
-  } else {
+  // A seleção deve funcionar mesmo quando a biblioteca de animação está carregando.
+  initSlider();
+  if (typeof flubber !== 'undefined') prepararContornosModo();
+  else if (!document.getElementById('cfg-flubber')) {
     const s = document.createElement('script');
+    s.id = 'cfg-flubber';
     s.src = 'https://cdnjs.cloudflare.com/ajax/libs/flubber/0.4.2/flubber.min.js';
-    s.onload = initSlider;
+    s.onload = prepararContornosModo;
+    s.onerror = () => s.remove();
     document.head.appendChild(s);
   }
 }
@@ -3165,12 +3094,18 @@ function criarNavbar(barra) {
       return t < 1;
     }
 
-    window.atualizarCorCristal = (escuro, claro) => {
-      origem = cores.slice();
+    window.atualizarCorCristal = (escuro, claro, imediato = false) => {
       destino = [...escuro, ...claro];
+      if (imediato || reduzir.matches) {
+        animacoes.delete(transicionar);
+        cores.splice(0, cores.length, ...destino);
+        preencher();
+        redesenhar();
+        return;
+      }
+      origem = cores.slice();
       inicio = performance.now();
       agendar(transicionar);
-      if (reduzir.matches) redesenhar();
     };
     preencher();
     return new Uint32Array(tons.buffer);
