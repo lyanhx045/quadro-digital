@@ -2309,6 +2309,13 @@ function montarPainelConfig() {
     [parseRgb('--tom-amarelo-escuro'),  parseRgb('--tom-amarelo-claro') ],
   ];
 
+  // A ordem visual é independente dos índices salvos em cfg-cor-paleta.
+  const ORDEM_PALETA = [
+    0, 1,  2,  3,  // azul, roxo, rosa, vermelho
+    4, 9, 11,  7,  // ciano, verde, amarelo, laranja
+    8, 5,  6, 10,  // marinho, musgo, cinza, marrom
+  ];
+
   // ── HTML dos dois blocos ──
   conteudoTipo.innerHTML = `
     <div class="container-configurar">
@@ -2330,7 +2337,7 @@ function montarPainelConfig() {
           </div>
         </div>
         <div class="painel-cor">
-          ${PALETA.map((_,i) => `
+          ${ORDEM_PALETA.map(i => `
           <span class="painel-cor-esfera" id="cfg-esfera-${i}" data-cfg-esfera="${i}"></span>`).join('')}
         </div>
       </div>
