@@ -120,12 +120,14 @@ function rotuloPeriodoJiesc(item){
  const navegar=navegarEntreMeses;let trocaFaixas=[];
  navegarEntreMeses=function(dir){
   trocaFaixas.forEach(({animacao,elemento,antigo})=>{animacao.cancel();if(antigo)elemento.remove();});trocaFaixas=[];
-  const anterior=containerDias?.querySelector('.jiesc-faixas')?.cloneNode(true);
+  const faixa=containerDias?.querySelector('.jiesc-faixas');
+  const opacidade=faixa?Number(getComputedStyle(faixa).opacity):0;
+  const anterior=opacidade>0?faixa.cloneNode(true):null;
   const resultado=navegar(dir);
   if(matchMedia('(prefers-reduced-motion: reduce)').matches)return resultado;
   const atual=containerDias?.querySelector('.jiesc-faixas');
   const animar=(elemento,frames,antigo)=>{const animacao=elemento.animate(frames,{duration:240,easing:'ease-out',fill:'both'});const registro={animacao,elemento,antigo};trocaFaixas.push(registro);animacao.finished.then(()=>{if(antigo)elemento.remove();animacao.cancel();trocaFaixas=trocaFaixas.filter(r=>r!==registro);}).catch(()=>{});};
-  if(anterior){anterior.classList.replace('jiesc-faixas','jiesc-faixas-saindo');containerDias.append(anterior);animar(anterior,[{opacity:1,translate:'0px'},{opacity:0,translate:(-dir*6)+'px'}],true);}
+  if(anterior){anterior.classList.replace('jiesc-faixas','jiesc-faixas-saindo');containerDias.append(anterior);animar(anterior,[{opacity:opacidade,translate:'0px'},{opacity:0,translate:(-dir*6)+'px'}],true);}
   if(atual)animar(atual,[{opacity:0,translate:(dir*6)+'px'},{opacity:1,translate:'0px'}],false);
   return resultado;
  };

@@ -1,4 +1,4 @@
-const CACHE = 'quadro-22e69f208070';
+const CACHE = 'quadro-22613ec2bac3';
 
 const ARQUIVOS_OFFLINE = [
   '/chocolate-atividade.js?v=08e60a540ac4',
@@ -6,7 +6,7 @@ const ARQUIVOS_OFFLINE = [
   '/chocolate-sabores.js?v=8c207904ebca',
   '/chocolate-gotas.js?v=6b2f02114601',
   '/jiesc-atividade.css?v=f9ac19acb904',
-  '/jiesc-atividade.js?v=b2d9e3b8e6b7',
+  '/jiesc-atividade.js?v=c1718c1376dc',
   '/minecraft-texturas/tuff.png',
   '/minecraft-texturas/stone_granite.png',
   '/minecraft-texturas/stone_andesite.png',
@@ -37,8 +37,8 @@ const ARQUIVOS_OFFLINE = [
   '/horario-professores.css?v=92a3724765f9',
   '/horario-professores.js?v=92a3724765f9',
   '/index.html',
-  '/index.css?v=fb65c7bad22e',
-  '/index.js?v=f49f1b957c93',
+  '/index.css?v=f6aa7195327e',
+  '/index.js?v=c6252523423e',
   '/manifest.json',
   '/icons/notificacao-192.png',
   '/anexos-guia/conteudo.pptx',

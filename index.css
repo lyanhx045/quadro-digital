@@ -1002,6 +1002,27 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
   z-index: 1;
 }
 
+/* Revele as cores quando a grade estiver pronta e o carregamento tiver terminado. */
+@media (prefers-reduced-motion: no-preference) {
+  .grade-dias-mes > .jiesc-faixas { transition: opacity .5s ease; }
+
+  :is(#quadro-boot:not([hidden]) ~ .conteudo-tipo .grade-dias-mes, .grade-dias-mes.preparando-marcadores) {
+    & li.tem-tarefa { transition: none; }
+    & li.tem-tarefa:not(.inativo) {
+      background-color: transparent !important;
+      color: rgb(var(--cor-letra)) !important;
+      text-shadow: var(--text-shadow-painel-letra) !important;
+    }
+    & li.tem-tarefa:not(.ativo) { box-shadow: none !important; }
+    & li.tem-tarefa.inativo {
+      --rgb1: var(--cor-letra-apagada) !important;
+      --jiesc-letra: rgb(var(--cor-letra-apagada)) !important;
+      opacity: .8 !important;
+    }
+    & .jiesc-faixas { opacity: 0; transition: none; }
+  }
+}
+
 .container-painel .grade-dias-mes li.inativo {
   background: rgb(var(--cor-letra-apagada));
   -webkit-background-clip: text;

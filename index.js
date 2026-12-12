@@ -6380,7 +6380,15 @@ function montarCalendario() {
   diaAposEnvio = null;
   carregamentoCalendario = carregarDadosAtividades().then(() => {
     if (!grade.isConnected || grade !== containerDias) return;
+    const primeiraMarcacao = !grade.querySelector('.tem-tarefa');
     renderizarCalendarioComEventos();
+    if (primeiraMarcacao && grade.querySelector('.tem-tarefa')) {
+      // A grade foi recriada. Pinte o estado neutro antes de revelar as cores.
+      grade.classList.add('preparando-marcadores');
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        grade.classList.remove('preparando-marcadores');
+      }));
+    }
     iniciarAnimacaoDiasMultiplos();
     if (retorno && !falhaAtividades) abrirPainelDia(retorno.dia, retorno.mes, retorno.data);
     /* INÍCIO/FIM — Guia após dados carregados, inclusive em sala restaurada. */
