@@ -1,4 +1,4 @@
-const CACHE = 'quadro-97fec1ccc091';
+const CACHE = 'quadro-5af7937fd08b';
 
 const ARQUIVOS_OFFLINE = [
   '/recorrencia.js?v=0876d8e292a2',
@@ -45,8 +45,8 @@ const ARQUIVOS_OFFLINE = [
   '/horario-professores.css?v=92a3724765f9',
   '/horario-professores.js?v=92a3724765f9',
   '/index.html',
-  '/index.css?v=1cb60dbbe581',
-  '/index.js?v=4215ffbc18c9',
+  '/index.css?v=3975d977213e',
+  '/index.js?v=c3d97ac6a507',
   '/manifest.json',
   '/icons/notificacao-192.png',
   '/anexos-guia/conteudo.pptx',
@@ -204,8 +204,8 @@ self.addEventListener('fetch', event => {
     requisicao.mode === 'navigate' ||
     url.pathname === '/' ||
     url.pathname === '/index.html' ||
-    url.pathname === '/index.css?v=1cb60dbbe581' ||
-    url.pathname === '/index.js?v=4215ffbc18c9';
+    url.pathname === '/index.css?v=3975d977213e' ||
+    url.pathname === '/index.js?v=c3d97ac6a507';
 
   if (arquivoPrincipal) {
     event.respondWith(

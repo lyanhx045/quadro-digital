@@ -750,28 +750,130 @@ async function obterUrlAssinadaArquivo(path, signal) {
 
 
 /* ══════════════════════════════════════════════════════════
-   Busca de professores — API REST
+   Biblioteca do campo De — atividades, drives e horários
    ══════════════════════════════════════════════════════════ */
-async function carregarDadosProfessores() {
-  try {
-    const response = await fetch('/api/professores');
-    if (!response.ok) throw new Error('Erro ao carregar professores');
-    const data = await response.json();
-    // data = [{ id, nome, ativo }, ...]
-    const ativos = (data || []).filter(p => p.ativo !== false && p.nome);
-    const nomes = ativos.map(p => p.nome);
-    // Expõe globalmente para o autocomplete do formulário de atividade
-    window._listaProfessores = nomes;
-    // Mapa nome → id para resolver professor_id nos envios
-    window._mapaProfessoresId = {};
-    ativos.forEach(p => { window._mapaProfessoresId[p.nome] = p.id; });
-    // Atualiza a referência usada pelos modais de drive / horário
-    NOMES_AUTORES_DRIVE = nomes;
-  } catch (error) {
-    console.error('Erro ao carregar professores:', error);
-    window._listaProfessores = window._listaProfessores || [];
-    window._mapaProfessoresId = window._mapaProfessoresId || {};
+function limparNomeAutor(valor) {
+  return valor.normalize('NFC').trim().replace(/\s+/gu, ' ');
+}
+
+function instalarCampoAutor(campo, valorInicial = '') {
+  const entrada = document.getElementById('entrada-' + campo);
+  const visor = document.getElementById('visor-' + campo);
+  const chave = nome => nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const digitado = document.createElement('span');
+  const cursor = document.createElement('span');
+  const dica = document.createElement('span');
+  digitado.className = 'texto-digitado';
+  cursor.className = 'cursor-falso';
+  entrada.value = valorInicial;
+  entrada.setAttribute('aria-autocomplete', 'inline');
+  visor.setAttribute('aria-hidden', 'true');
+  visor.replaceChildren(digitado, dica);
+
+  let nomes = [];
+  let sugestao = '';
+  let dispensada = false;
+  let consulta;
+
+  // O mesmo nome tem menos espaço nos modais de drive e de horário.
+  // Mede na fonte original e reserva a largura do cursor mesmo sem foco.
+  function ajustarTexto() {
+    const campo = entrada.parentElement;
+    campo.style.removeProperty('--fonte-autor');
+    if (!entrada.value) return;
+    const estilo = getComputedStyle(visor);
+    const espaco = visor.clientWidth - parseFloat(estilo.paddingLeft) - parseFloat(estilo.paddingRight) - 4;
+    const largura = digitado.scrollWidth + dica.scrollWidth - (cursor.isConnected ? 3 : 0);
+    if (espaco > 0 && largura > espaco) {
+      const tamanho = Math.max(12, parseFloat(estilo.fontSize) * espaco / largura);
+      campo.style.setProperty('--fonte-autor', tamanho + 'px');
+    }
+    if (cursor.isConnected && digitado.scrollWidth > digitado.clientWidth) {
+      digitado.scrollLeft = cursor.offsetLeft - digitado.clientWidth / 2;
+    }
   }
+
+  function atualizar() {
+    const focado = document.activeElement === entrada;
+    const valor = entrada.value;
+    const pos = entrada.selectionStart ?? valor.length;
+    const prefixo = valor.trimStart().replace(/\s+/gu, ' ').normalize('NFC');
+    const busca = chave(prefixo);
+    const completar = focado && busca && !dispensada && pos === valor.length;
+    sugestao = completar ? nomes.find(n => n.chave.startsWith(busca))?.nome || '' : '';
+    const sufixo = sugestao.slice(prefixo.length);
+    if (!sufixo) sugestao = '';
+
+    visor.classList.toggle('input-focado', focado);
+    if (focado) {
+      digitado.replaceChildren(valor.slice(0, pos), cursor, valor.slice(pos));
+    } else {
+      digitado.textContent = valor;
+      digitado.scrollLeft = 0;
+    }
+    const vazio = !focado && !valor;
+    dica.className = vazio ? 'texto-sugestao texto-placeholder-visor' : 'texto-sugestao';
+    dica.textContent = vazio ? entrada.placeholder : sufixo;
+    ajustarTexto();
+    if (sugestao) entrada.setAttribute('aria-description', 'Sugestão: ' + sugestao + '. Use a seta para a direita para completar.');
+    else entrada.removeAttribute('aria-description');
+  }
+
+  // A biblioteca ajuda a digitar, mas nunca é necessária para preencher ou salvar.
+  entrada.addEventListener('focus', async () => {
+    dispensada = false;
+    atualizar();
+    const atual = new AbortController();
+    consulta = atual;
+    try {
+      const resposta = await fetch('/api/professores', {signal: atual.signal});
+      if (!resposta.ok) return;
+      const lista = await resposta.json();
+      if (atual.signal.aborted || !entrada.isConnected) return;
+      nomes = lista.map(({nome}) => ({nome, chave: chave(nome)}));
+      atualizar();
+    } catch (erro) {
+      if (!atual.signal.aborted) console.warn('Sugestões de nomes indisponíveis.', erro);
+    }
+  });
+  entrada.addEventListener('blur', () => {
+    consulta?.abort();
+    nomes = [];
+    entrada.value = limparNomeAutor(entrada.value);
+    atualizar();
+  });
+  entrada.addEventListener('input', () => { dispensada = false; atualizar(); });
+  entrada.addEventListener('selectionchange', () => {
+    if (document.activeElement === entrada) atualizar();
+  });
+
+  function aceitar(evento) {
+    if (!sugestao) return;
+    evento.preventDefault();
+    entrada.value = sugestao;
+    entrada.dispatchEvent(new Event('input', {bubbles: true}));
+  }
+  dica.addEventListener('pointerdown', evento => {
+    if (evento.button === 0) aceitar(evento);
+  });
+  entrada.addEventListener('keydown', evento => {
+    if (!sugestao || evento.isComposing || evento.shiftKey || evento.ctrlKey || evento.altKey || evento.metaKey) return;
+    if (evento.key === 'Escape') {
+      evento.preventDefault();
+      evento.stopPropagation();
+      dispensada = true;
+      atualizar();
+    } else if (['Enter', 'Tab', 'ArrowRight'].includes(evento.key)) {
+      aceitar(evento);
+    }
+  });
+  const tamanho = new ResizeObserver(() => {
+    if (entrada.isConnected) ajustarTexto();
+    else tamanho.disconnect();
+  });
+  tamanho.observe(visor);
+  document.fonts.ready.then(() => { if (entrada.isConnected) ajustarTexto(); });
+  atualizar();
 }
 
 
@@ -2916,11 +3018,14 @@ function _iniciarCardDrive() {
     card.innerHTML = `
       <div class="area-drive"><h2></h2></div>
       <div class="dados-drive">
-        <h2>${nomeProf}</h2>
+        <h2 class="nome-autor"></h2>
         <div class="pontos-material"><span id="p1-material"></span><span id="p2-material"></span><span id="p3-material"></span><span id="p4-material"></span></div>
       </div>
     `;
 
+    const autorDrive = card.querySelector('.dados-drive h2');
+    autorDrive.textContent = nomeProf;
+    autorDrive.title = nomeProf;
     window.areaAtividade.rotularMaterial(card,d);
     if (sessao) {
       card.classList.add('card-drive-editavel');
@@ -3980,9 +4085,6 @@ buttons.forEach(btn => btn.addEventListener('click', () => {
     if (!conteudoTipo.firstElementChild) renderAbaAtiva('btn-calendario');
   }, { once: true });
   atualizarModoBotaoAcao('aluno', 'btn-calendario'); // estado inicial: aluno, calendário
-
-  // Carrega professores do banco na inicialização (autocomplete e modais)
-  carregarDadosProfessores();
 })();
 
 
@@ -4077,7 +4179,7 @@ const _htmlFormulario = `
     <ul id="lista-campos-formulario">
       <li class="campo-prof">
         <a class="nome-campo">De:</a>
-        <input id="entrada-professor" aria-label="Professor ou professora" name="entrada-professor" type="text" autocomplete="off">
+        <input id="entrada-professor" aria-label="De" name="entrada-professor" type="text" maxlength="20" placeholder="fulano(a)" autocomplete="off">
         <div id="visor-professor"></div>
       </li>
       <li class="campo-area">
@@ -4218,66 +4320,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
   // ── Área ──────────────────────────────────────────────
   window.areaAtividade.instalar(document.querySelector('#formu-all .campo-area'), itemEdicao);
 
-  // ── Autocomplete professor ─────────────────────────────
-  (function inicializarAutocompleteProf() {
-    const realInput = document.getElementById('entrada-professor');
-    const visorDiv = document.getElementById('visor-professor');
-    if (!realInput) return;
-    // Garante que o visor fique acima do input no stacking context
-    let currentSuggestion = '';
-    const semAcento = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-    const capitalized = v => v.length > 0 ? v.charAt(0).toUpperCase() + v.slice(1) : v;
-    function atualizar() {
-      const typed = realInput.value;
-      const cur = realInput.selectionStart ?? typed.length;
-      if (!typed) { visorDiv.innerHTML = '<span class="cursor-falso"></span>'; currentSuggestion = ''; return; }
-      const match = (window._listaProfessores || []).find(n => semAcento(n.toLowerCase()).startsWith(semAcento(typed.toLowerCase())));
-      const esc = s => s.replace(/</g,'&lt;').replace(/>/g,'&gt;');
-      const ante = esc(typed.substring(0, cur));
-      const post = esc(typed.substring(cur));
-      if (match) {
-        visorDiv.innerHTML = `<span class="texto-digitado">${ante}<span class="cursor-falso"></span>${post}</span><span class="texto-sugestao">${esc(match.substring(typed.length))}</span>`;
-        currentSuggestion = match;
-      } else {
-        visorDiv.innerHTML = `<span class="texto-digitado">${ante}<span class="cursor-falso"></span>${post}</span>`;
-        currentSuggestion = '';
-      }
-    }
-    realInput.addEventListener('input', e => {
-      let v = e.target.value.replace(/[^a-zA-ZÀ-ÿ\s]/g,'').replace(/^\s+/,'');
-      v = capitalized(v);
-      if (v !== e.target.value) { const s = e.target.selectionStart; e.target.value = v; e.target.setSelectionRange(s,s); }
-      atualizar();
-    });
-    realInput.addEventListener('selectionchange', () => { if (document.activeElement === realInput) atualizar(); });
-    realInput.addEventListener('focus', () => { visorDiv.classList.add('input-focado'); atualizar(); });
-    realInput.addEventListener('blur', () => {
-      visorDiv.classList.remove('input-focado');
-      if (currentSuggestion) {
-        realInput.value = currentSuggestion;
-        visorDiv.innerHTML = `<span class="texto-digitado">${currentSuggestion.replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span>`;
-        currentSuggestion = '';
-      } else {
-        // Sem sugestão — atualiza o visor para remover o cursor falso
-        const esc = s => s.replace(/</g,'&lt;').replace(/>/g,'&gt;');
-        const typed = realInput.value;
-        visorDiv.innerHTML = typed
-          ? `<span class="texto-digitado">${esc(typed)}</span>`
-          : `<span class="texto-sugestao texto-placeholder-visor">${realInput.getAttribute('placeholder') || 'fulano(a)'}</span>`;
-      }
-    });
-    realInput.addEventListener('keydown', e => {
-      if ((e.key === 'Tab' || e.key === 'Enter' || e.key === 'ArrowRight') && currentSuggestion) {
-        if (e.key === 'Tab' && (e.shiftKey || realInput.value === currentSuggestion)) return;
-        if (e.key === 'ArrowRight' && realInput.selectionStart !== realInput.value.length) return;
-        e.preventDefault(); realInput.value = currentSuggestion; atualizar();
-      } else if (e.key === 'Escape') { realInput.value = ''; atualizar(); }
-    });
-    ['paste','copy','cut','contextmenu','selectstart'].forEach(ev => realInput.addEventListener(ev, e => e.preventDefault()));
-    realInput.addEventListener('mousedown', () => setTimeout(atualizar, 10));
-    // Inicializa o visor com placeholder se campo vazio
-    if (!realInput.value) visorDiv.innerHTML = `<span class="texto-sugestao texto-placeholder-visor">${realInput.getAttribute('placeholder') || 'fulano(a)'}</span>`;
-  })();
+  instalarCampoAutor('professor', itemEdicao?.professor);
 
   // ── Seletor de tipo ───────────────────────────────────
   window.tiposAtividade.instalar(itemEdicao);
@@ -4669,8 +4712,6 @@ function _inicializarLogicaFormulario(itemEdicao) {
       document.getElementById('btn-calendario').click();
     }
 
-    const normalizar = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-
     let sincronizacaoErroPendente = null;
 
     const sincronizarAnimacoesErro = () => {
@@ -4752,7 +4793,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
       let ok = true;
       const profLi = document.querySelector('.campo-prof');
       const profVal = document.getElementById('entrada-professor');
-      const professor = (window._listaProfessores || []).find(n => normalizar(n) === normalizar(profVal.value));
+      const professor = limparNomeAutor(profVal.value);
       if (!professor) { profLi.classList.add('erro-envio'); ok = false; }
       const tipoLi = document.querySelector('.campo-tipo');
       if (!window.tiposAtividade.valido(formulario.elements.tipo.value)) { tipoLi.classList.add('erro-envio'); ok = false; }
@@ -4929,13 +4970,6 @@ function _inicializarLogicaFormulario(itemEdicao) {
 
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        // Professor
-        const profInput = document.getElementById('entrada-professor');
-        if (profInput) {
-          profInput.value = itemEdicao.professor || '';
-          requestAnimationFrame(() => { profInput.dispatchEvent(new Event('input')); });
-        }
-
         document.getElementById(itemEdicao.prioridade === 'alta' ? 'prioridade-alta' : 'prioridade-baixa').checked = true;
 
         // Título e detalhes (primeira descrição, índice 0)
@@ -5001,7 +5035,7 @@ const _htmlModalDrive = (semLink = false) => `
           </li>
           <li class="campo-autor">
             <a class="nome-campo">De:</a>
-            <input id="entrada-autor" name="entrada-autor" type="text" aria-label="De" placeholder="fulano(a)" autocomplete="off">
+            <input id="entrada-autor" name="entrada-autor" type="text" aria-label="De" maxlength="20" placeholder="fulano(a)" autocomplete="off">
             <div id="visor-autor"></div>
           </li>
           <li class="campo-disciplina">
@@ -5036,9 +5070,6 @@ const _htmlModalDrive = (semLink = false) => `
 /* ══════════════════════════════════════════════════════════
    Modal de drive — estado e funções
    ══════════════════════════════════════════════════════════ */
-// Preenchido dinamicamente em carregarDadosProfessores() — veja Parte 1
-let NOMES_AUTORES_DRIVE = [];
-
 let _modalDriveEl = null;
 let _modalDriveItemId = null; // null = criação, número = edição
 
@@ -5069,69 +5100,7 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
 
   window.areaAtividade.instalar(_modalDriveEl.querySelector('.campo-disciplina'), itemEdicao);
 
-  // ── Autocomplete autor ────────────────────────────────
-  (function () {
-    const nomes = NOMES_AUTORES_DRIVE;
-    const inp = document.getElementById('entrada-autor');
-    const visor = document.getElementById('visor-autor');
-    if (!inp) return;
-    const PLACEHOLDER_AUTOR_DRIVE = inp.getAttribute('placeholder') || 'professor(a)';
-    let sugestao = '';
-    const semAcento = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-    const cap = v => v.length > 0 ? v.charAt(0).toUpperCase() + v.slice(1) : v;
-    function atualizar() {
-      const typed = inp.value; const cur = inp.selectionStart;
-      if (!typed) { visor.innerHTML = '<span class="cursor-falso"></span>'; sugestao = ''; return; }
-      const match = nomes.find(n => semAcento(n.toLowerCase()).startsWith(semAcento(typed.toLowerCase())));
-      const esc = s => s.replace(/</g,'&lt;').replace(/>/g,'&gt;');
-      const ante = esc(typed.substring(0,cur)); const post = esc(typed.substring(cur));
-      if (match) {
-        visor.innerHTML = `<span class="texto-digitado">${ante}<span class="cursor-falso"></span>${post}</span><span class="texto-sugestao">${esc(match.substring(typed.length))}</span>`;
-        sugestao = match;
-      } else {
-        visor.innerHTML = `<span class="texto-digitado">${ante}<span class="cursor-falso"></span>${post}</span>`;
-        sugestao = '';
-      }
-    }
-    inp.addEventListener('input', e => {
-      let v = e.target.value.replace(/[^a-zA-ZÀ-ÿ\s]/g,'').replace(/^\s+/,'');
-      v = cap(v);
-      if (v !== e.target.value) { const s = e.target.selectionStart; e.target.value = v; e.target.setSelectionRange(s,s); }
-      atualizar();
-    });
-    inp.addEventListener('selectionchange', () => { if (document.activeElement === inp) atualizar(); });
-    inp.addEventListener('focus', () => { visor.classList.add('input-focado'); atualizar(); });
-    inp.addEventListener('blur', () => {
-      visor.classList.remove('input-focado');
-      if (sugestao) {
-        inp.value = sugestao;
-        visor.innerHTML = `<span class="texto-digitado">${sugestao.replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span>`;
-        sugestao = '';
-      } else {
-        const esc = s => s.replace(/</g,'&lt;').replace(/>/g,'&gt;');
-        const typed = inp.value;
-        visor.innerHTML = typed
-          ? `<span class="texto-digitado">${esc(typed)}</span>`
-          : `<span class="texto-sugestao texto-placeholder-visor">${PLACEHOLDER_AUTOR_DRIVE}</span>`;
-      }
-    });
-    inp.addEventListener('keydown', e => {
-      if ((e.key === 'Tab' || e.key === 'Enter' || e.key === 'ArrowRight') && sugestao) {
-        if (e.key === 'Tab' && (e.shiftKey || inp.value === sugestao)) return;
-        if (e.key === 'ArrowRight' && inp.selectionStart !== inp.value.length) return;
-        e.preventDefault(); inp.value = sugestao; atualizar();
-      } else if (e.key === 'Escape') { inp.value = ''; atualizar(); }
-    });
-    ['paste','copy','cut','contextmenu','selectstart'].forEach(ev => inp.addEventListener(ev, e => e.preventDefault()));
-    inp.addEventListener('mousedown', () => setTimeout(atualizar, 10));
-    // Inicializa o visor com placeholder se campo vazio
-    if (!inp.value) visor.innerHTML = `<span class="texto-sugestao texto-placeholder-visor">${PLACEHOLDER_AUTOR_DRIVE}</span>`;
-    // Pré-preencher
-    if (itemEdicao && itemEdicao.professor) {
-      inp.value = itemEdicao.professor;
-      requestAnimationFrame(() => { inp.dispatchEvent(new Event('input')); });
-    }
-  })();
+  instalarCampoAutor('autor', itemEdicao?.professor);
 
   // ── Preview de link ───────────────────────────────────
   if (!semLink) {
@@ -5191,17 +5160,15 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
     if (envioDriveEmAndamento) return;
 
     const seletor = document.getElementById('seletor-disciplina');
-    const autor   = (document.getElementById('entrada-autor')?.value || '').trim();
+    const autor = limparNomeAutor(document.getElementById('entrada-autor').value);
     const linkEl  = document.getElementById('entrada-link');
     const link    = linkEl ? linkEl.value.trim() : null;
 
     // Valida
     let ok = true;
-    const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-    const autorValido = NOMES_AUTORES_DRIVE.find(n => norm(n) === norm(autor));
     const campoAutor = document.querySelector('.campo-autor');
     const campoLink  = document.querySelector('.campo-link');
-    if (!autorValido) { if (campoAutor) campoAutor.classList.add('erro-envio'); ok = false; }
+    if (!autor) { if (campoAutor) campoAutor.classList.add('erro-envio'); ok = false; }
     if (!semLink) {
       const temLink = linkDriveValido(link);
       if (!temLink) { if (campoLink) campoLink.classList.add('erro-envio'); ok = false; }
@@ -5212,7 +5179,7 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
     const payload = {
       area: window.areaAtividade.nomes[idxArea],
       ...window.areaAtividade.valores(document.getElementById('texto-disciplina')),
-      professor: autorValido,
+      professor: autor,
       ...(semLink ? {} : { link }),
       ...(window._salaAtual?.id ? { sala_id: window._salaAtual.id } : {}),
     };
@@ -5546,7 +5513,7 @@ function _vincularPreviaManual(overlay, signal) {
     // Professor
     const profInput = document.getElementById('entrada-professor');
     const profVal = profInput ? profInput.value.trim() : '';
-    if (profEl) profEl.textContent = profVal ? 'Prof. ' + profVal : 'Prof. vazio';
+    if (profEl) mostrarAutorNoCard(profEl, profVal || 'vazio');
 
     // Título e Detalhes — lê do bloco ativo (currentIndex)
     const formState = window._formState;
@@ -5777,11 +5744,9 @@ function _abrirModalHorario(diaNum, posicao, aulaExistente) {
     if (envioHorarioEmAndamento) return;
 
     const seletor = document.getElementById('seletor-disciplina');
-    const autor   = (document.getElementById('entrada-autor')?.value || '').trim();
-    const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-    const autorValido = NOMES_AUTORES_DRIVE.find(n => norm(n) === norm(autor));
+    const autor = limparNomeAutor(document.getElementById('entrada-autor').value);
     const campoAutor = document.querySelector('.campo-autor');
-    if (!autorValido) { if (campoAutor) campoAutor.classList.add('erro-envio'); return; }
+    if (!autor) { if (campoAutor) campoAutor.classList.add('erro-envio'); return; }
 
     const idxArea = parseInt(seletor?.value ?? '0');
     const payload = {
@@ -5789,7 +5754,7 @@ function _abrirModalHorario(diaNum, posicao, aulaExistente) {
       posicao,
       area: window.areaAtividade.nomes[idxArea],
       ...window.areaAtividade.valores(document.getElementById('texto-disciplina')),
-      professor: autorValido,
+      professor: autor,
       sala_id: window._salaAtual?.id,
     };
 
@@ -6497,6 +6462,14 @@ function observarAnimacoesCard(card) {
   return pontos;
 }
 
+function mostrarAutorNoCard(linha, nome) {
+  const autor = document.createElement('span');
+  autor.className = 'nome-autor';
+  autor.textContent = 'Prof. ' + (nome || 'Desc.');
+  autor.title = autor.textContent;
+  linha.replaceChildren(autor);
+}
+
 function definirTituloCard(card, texto) {
   const botao = card.querySelector('.card-titulo');
   botao.textContent = texto;
@@ -6578,13 +6551,14 @@ function criarCardAtividadeProxima(item) {
   card.innerHTML = `
     <div class="tag-tipo ${tipo}">${item.data.substring(0, 5)}</div>
     <div class="card-materia">${item.area || 'GERAL'}</div>
-    <div class="card-prof">Prof. ${item.professor || 'Desc.'}</div>
+    <div class="card-prof"></div>
     <button class="card-titulo" type="button"></button>
     <div class="card-pontos-tipo"><div id="p1"></div><div id="p2"></div><div id="p3"></div><div id="p4"></div></div>
     <div class="card-detalhes"><div class="texto-detalhes">${formatarTextoDescricao(item.descricao_detalhes || '')}</div></div>
     ${htmlAnexos}
   `;
 
+  mostrarAutorNoCard(card.querySelector('.card-prof'), item.professor);
   window.areaAtividade.rotular(card,item);
   window.datasAtividade.rotular(card,item,true);
   window.tiposAtividade.rotular(card,item.tipo,!!periodoJiesc(item));
@@ -7011,13 +6985,14 @@ function criarCardAtividadeDia(item) {
   card.innerHTML = `
     <div class="tag-tipo ${tipo}">${item.tipo || 'Outros'}</div>
     <div class="card-materia">${item.area || 'GERAL'}</div>
-    <div class="card-prof">Prof. ${item.professor || 'Desc.'}</div>
+    <div class="card-prof"></div>
     <button class="card-titulo" type="button"></button>
     <div class="card-pontos-tipo"><div id="p1"></div><div id="p2"></div><div id="p3"></div><div id="p4"></div></div>
     <div class="card-detalhes"><div class="texto-detalhes">${formatarTextoDescricao(item.descricao_detalhes || '')}</div></div>
     ${htmlAnexos}
   `;
 
+  mostrarAutorNoCard(card.querySelector('.card-prof'), item.professor);
   window.areaAtividade.rotular(card,item);
   window.datasAtividade.rotular(card,item);
   window.tiposAtividade.rotular(card,item.tipo);

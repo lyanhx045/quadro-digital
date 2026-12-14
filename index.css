@@ -1609,6 +1609,14 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
   opacity: 0.7;
 }
 
+.nome-autor {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+
 /* Mensagem vazia */
 .mensagem-vazia {
   color: rgb(var(--cor-letra-apagada));
@@ -2337,14 +2345,9 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
   background: transparent;
 }
 
-#entrada-professor::placeholder {
-  transform: translateY(5%);
-  text-align: center;
-  background: rgb(var(--cor-letra-apagada));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  text-shadow: -1.5px 2px 2px rgba(var(--cor-relevo-claro), 0.35);
+#entrada-professor::placeholder,
+#entrada-autor::placeholder {
+  opacity: 0;
 }
 
 
@@ -4413,6 +4416,17 @@ li.erro-envio #entrada-link + .preview-link {
   font-size: 95%;
 }
 
+.dados-drive {
+  padding-right: calc(1.5 * var(--valor-vh));
+  gap: 10px;
+}
+
+.dados-drive .pontos-material {
+  position: static;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
 .pontos-material span{
   height: 7.5px;
   width: 7.5px;
@@ -5042,15 +5056,6 @@ li.erro-envio #entrada-link + .preview-link {
 #entrada-autor::selection,
 #entrada-autor::-moz-selection {
   background: transparent;
-}
-
-#entrada-autor::placeholder {
-  text-align: center;
-  background: rgb(var(--cor-letra-apagada));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  text-shadow: -1.5px 2px 2px rgba(var(--cor-relevo-claro), 0.35);
 }
 
 /* Placeholder exibido dentro do visor quando o campo está vazio */
@@ -5886,6 +5891,41 @@ li.erro-envio #entrada-link + .preview-link {
 #visor-professor,
 #visor-autor {
   z-index: 4;
+  padding-inline: var(--valor-vh);
+  box-sizing: border-box;
+}
+
+#entrada-professor, #entrada-autor {
+  font-size: var(--fonte-autor, 105%);
+  transition-property: color, background-color, box-shadow;
+}
+
+:is(#visor-professor, #visor-autor) :is(.texto-digitado, .texto-sugestao) {
+  font-size: var(--fonte-autor, 1em);
+  transition-property: color, text-shadow, background-color;
+}
+
+:is(#visor-professor, #visor-autor) .cursor-falso {
+  height: 1.34em;
+}
+
+:is(#visor-professor, #visor-autor) .texto-digitado {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:is(#visor-professor, #visor-autor).input-focado .texto-digitado {
+  text-overflow: clip;
+}
+
+:is(#visor-professor, #visor-autor).input-focado .texto-sugestao:not(:empty) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+  cursor: pointer;
 }
 
 /* ── Drive cards editáveis (admin) ── */

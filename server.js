@@ -268,17 +268,28 @@ function detalhesParaCliente(item) {
   return comando?.[1] === data ? texto.replace(comando[0], '').trim() : texto;
 }
 
-async function professorDoFormulario(campos) {
+async function camposAutor(campos) {
+  const nome = typeof campos.professor === 'string'
+    ? campos.professor.normalize('NFC').trim().replace(/\s+/gu, ' ')
+    : '';
+  if (Array.from(nome).length > 20) {
+    // Nomes antigos podem ser reutilizados sem criar uma cópia truncada.
+    const {data, error} = await supabase.from('professores').select('id')
+      .eq('nome', campos.professor.trim()).maybeSingle();
+    if (error || !data) throw new Error('O campo De aceita até 20 caracteres.');
+    return { professor_id: data.id };
+  }
+  if (nome) {
+    // O banco resolve o id na mesma transação do cadastro. Incluir professor_id
+    // faz o upsert do horário usar o id resolvido também quando a aula já existe.
+    return { autor_entrada: nome, professor_id: null };
+  }
   if (campos.professor_id != null && campos.professor_id !== '') {
     const id = Number(campos.professor_id);
-    if (!Number.isSafeInteger(id) || id < 1) throw new Error('Professor inválido.');
-    return id;
+    if (!Number.isSafeInteger(id) || id < 1) throw new Error('Autor inválido.');
+    return { professor_id: id };
   }
-  if (!campos.professor?.trim()) return null;
-  const {data, error} = await supabase.from('professores').select('id')
-    .eq('nome', campos.professor.trim()).maybeSingle();
-  if (error || !data) throw new Error('Não foi possível confirmar o professor selecionado.');
-  return data.id;
+  throw new Error('Informe um nome no campo De.');
 }
 
 async function salvarTipoTurma(req, res, id) {
@@ -918,6 +929,11 @@ function servirArquivoEstatico(req, res) {
   const filePath = path.join(RAIZ, urlPath);
   const ext = path.extname(filePath).toLowerCase();
 
+  if (ext === '.sql') {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('Acesso não permitido.');
+  }
+
   fs.readFile(filePath, (err, content) => {
     if (err) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -1316,7 +1332,7 @@ const server = http.createServer(async (req, res) => {
       if (lista.error || tipos.error || areas.error) {
         return responderJson(res, 500, { error: 'Não foi possível consultar as atividades.' });
       }
-      const atividades = (lista.data || []).map(({ professores, ...item }) => ({
+      const atividades = (lista.data || []).map(({ professores, autor_entrada, ...item }) => ({
         ...item,
         ...areaParaCliente(item),
         professor: professores?.nome ?? null,
@@ -1407,7 +1423,9 @@ const server = http.createServer(async (req, res) => {
       const sala_id = salaAutorizada(req, campos.sala_id);
       if (!sala_id) return responderJson(res, 403, {error: 'Sala não autorizada'});
       const valores = camposArea(campos);
-      valores.professor_id = await professorDoFormulario(campos);
+      if (!editarDrive || 'professor' in campos || 'professor_id' in campos) {
+        Object.assign(valores, await camposAutor(campos));
+      }
       if (gravarHorario) {
         const {dia_semana, posicao} = campos;
         if (!Number.isInteger(dia_semana) || dia_semana < 1 || dia_semana > 5 ||
@@ -1428,7 +1446,8 @@ const server = http.createServer(async (req, res) => {
       const query = criarDrive
         ? drives.insert({...valores, sala_id})
         : drives.update(valores).eq('id', urlPath.split('/').pop()).eq('sala_id', sala_id);
-      const {data, error} = await query.select().maybeSingle();
+      const {data, error} = await query
+        .select('id, area, nome_area, cores_area, professor_id, link, criado_em, sala_id').maybeSingle();
       if (error) return responderJson(res, 500, {error: 'Não foi possível salvar o drive.'});
       if (!data) return responderJson(res, 404, {error: 'Drive não encontrado nesta sala'});
       return responderJson(res, 200, criarDrive ? data : {ok: true});
@@ -1471,96 +1490,23 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // --- API: listar professores (GET /api/professores)
-  if (req.method === 'GET' && urlPath === '/api/professores') {
+  // Os nomes são compartilhados. Apenas os vínculos podem criá-los ou removê-los.
+  if (urlPath === '/api/professores' || urlPath.startsWith('/api/professores/')) {
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
+      return responderJson(res, 405, {error: 'Edite o campo De na atividade, no drive ou no horário.'});
+    }
+    if (urlPath !== '/api/professores') return responderJson(res, 404, {error: 'Rota não encontrada.'});
     try {
-      const { data, error } = await supabase
-        .from('professores')
-        .select('id, nome, ativo')
-        .order('nome');
-      if (error) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ error: error.message }));
-      }
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify(data || []));
-    } catch (e) {
-      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ error: e.message }));
+      const {data, error} = await supabase.from('professores').select('id, nome, ativo').order('nome');
+      if (error) throw error;
+      return responderJson(res, 200, data || []);
+    } catch {
+      return responderJson(res, 500, {error: 'Não foi possível carregar os nomes.'});
     }
   }
 
-  // --- API: criar professor (POST /api/professores)
-  if (req.method === 'POST' && urlPath === '/api/professores') {
-    let body = '';
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', async () => {
-      try {
-        const campos = JSON.parse(body);
-        if (!campos.nome || !campos.nome.trim()) {
-          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ error: 'Campo "nome" é obrigatório.' }));
-        }
-        const registro = { nome: campos.nome.trim(), ativo: campos.ativo !== false };
-        const { data, error } = await supabase.from('professores').insert([registro]).select().single();
-        if (error) {
-          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ error: error.message }));
-        }
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify(data));
-      } catch (e) {
-        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ error: e.message }));
-      }
-    });
-    return;
-  }
-
-  // --- API: editar professor (PUT /api/professores/:id)
-  if (req.method === 'PUT' && urlPath.startsWith('/api/professores/')) {
-    const id = urlPath.split('/').pop();
-    let body = '';
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', async () => {
-      try {
-        const campos = JSON.parse(body);
-        const atualizacao = {};
-        if (campos.nome  !== undefined) atualizacao.nome  = campos.nome.trim();
-        if (campos.ativo !== undefined) atualizacao.ativo = campos.ativo;
-        const { error } = await supabase.from('professores').update(atualizacao).eq('id', id);
-        if (error) {
-          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ error: error.message }));
-        }
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ ok: true }));
-      } catch (e) {
-        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ error: e.message }));
-      }
-    });
-    return;
-  }
-
-  // --- API: apagar professor (DELETE /api/professores/:id)
-  if (req.method === 'DELETE' && urlPath.startsWith('/api/professores/')) {
-    try {
-      const id = urlPath.split('/').pop();
-      const { error } = await supabase.from('professores').delete().eq('id', id);
-      if (error) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ error: error.message }));
-      }
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ ok: true }));
-    } catch (e) {
-      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ error: e.message }));
-    }
-  }
-
-    // Arquivos estáticos (HTML, CSS, JS)
+  // Arquivos estáticos (HTML, CSS, JS)
   if (req.method === 'GET') {
     return servirArquivoEstatico(req, res);
   }
@@ -1721,7 +1667,7 @@ const server = http.createServer(async (req, res) => {
 
       const valores = camposAtividade(campos, anterior);
       if ('professor' in campos || 'professor_id' in campos) {
-        valores.professor_id = await professorDoFormulario(campos);
+        Object.assign(valores, await camposAutor(campos));
       }
       const {data, error} = await supabase.from('atividades').update(valores)
         .eq('id', id).eq('sala_id', anterior.sala_id).select(CAMPOS_AVISO).maybeSingle();
@@ -1777,10 +1723,10 @@ const server = http.createServer(async (req, res) => {
           if (error) return responderJson(res, 500, {error: 'Erro ao consultar tipo.'});
           if (!data) return responderJson(res, 400, {error: 'Tipo indisponível nesta turma.'});
         }
-        const professor_id = await professorDoFormulario({
+        const autor = await camposAutor({
           professor: campo('entrada-professor'), professor_id: campo('professor-id'),
         });
-        novoRegistro = {...valores, professor_id, sala_id, anexo: false, arquivos: []};
+        novoRegistro = {...valores, ...autor, sala_id, anexo: false, arquivos: []};
       } catch (erro) {
         return responderJson(res, 400, {error: erro.message});
       }
