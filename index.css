@@ -538,7 +538,7 @@ body {
 #mensagem-notificacoes:not(:empty) { padding: 0 .75rem .5rem; }
 [role="button"]:focus-visible, .nav-btn:focus-visible, #botao-acao-topo:focus-visible,
 .card-titulo:focus-visible, .editor-cal-btn:focus-visible, .botao-visualizador:focus-visible,
-input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .trilha-fundo {
+input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible + .trilha-fundo {
   outline: 2px solid rgb(var(--cor-principal-escuro));
   outline-offset: 2px;
 }
@@ -1083,6 +1083,7 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
 .container-painel .dia-prova,
 .container-painel .dia-teste,
 .container-painel .dia-projeto,
+.container-painel [class*="dia-tp-"],
 .container-painel .dia-tarefa {
   background: rgb(var(--rgb2)) !important;
   color: rgb(var(--rgb1)) !important;
@@ -1232,8 +1233,8 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
   border: none;
 }
 
-#opcao-local-casa { transform: translateX(-6%); }
-#opcao-local-sala { transform: translateX(6%); }
+#opcao-prioridade-alta { transform: translateX(-6%); }
+#opcao-prioridade-baixa { transform: translateX(6%); }
 
 .botao-opcao-local {
   flex: 1;
@@ -1310,7 +1311,7 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
 .humanas    { --cor-area: var(--cor-humanas); }
 .natureza   { --cor-area: var(--cor-natureza); }
 
-.card-atividade:is(.matematica, .itinerario, .linguagens, .humanas, .natureza) {
+.card-atividade:is(.extra, .matematica, .itinerario, .linguagens, .humanas, .natureza) {
   background: rgb(var(--cor-area));
   box-shadow: 0 0 10px rgba(var(--cor-area), 0.75);
 }
@@ -1442,22 +1443,22 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
   overflow-y: auto;
 }
 
-#manual-card-preview .card-detalhes::-webkit-scrollbar {
+:is(#manual-card-preview .card-detalhes, #lista-manual .painel-manual-calendario, #menu-externo .tipo-escolhas)::-webkit-scrollbar {
   width: 10px;
 }
 
-#manual-card-preview .card-detalhes::-webkit-scrollbar-track {
+:is(#manual-card-preview .card-detalhes, #lista-manual .painel-manual-calendario, #menu-externo .tipo-escolhas)::-webkit-scrollbar-track {
   background: rgb(var(--cor-branco-claro));
   border-radius: 20px;
 }
 
-#manual-card-preview .card-detalhes::-webkit-scrollbar-thumb {
+:is(#manual-card-preview .card-detalhes, #lista-manual .painel-manual-calendario, #menu-externo .tipo-escolhas)::-webkit-scrollbar-thumb {
   background: rgb(var(--cor-branco-escuro));
   border-radius: 10px;
   border: 2.2px solid rgb(var(--cor-branco-claro));
 }
 
-#manual-card-preview .card-detalhes::-webkit-scrollbar-thumb:hover {
+:is(#manual-card-preview .card-detalhes, #lista-manual .painel-manual-calendario, #menu-externo .tipo-escolhas)::-webkit-scrollbar-thumb:hover {
   background: rgb(var(--cor-letra-apagada));
 }
 
@@ -1541,10 +1542,10 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
 .card-atividade .card-pontos-tipo[data-recolhido] > div { animation-name: none !important; }
 
 /* Animações dos pontos de tipo */
-.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento) #p1{ animation: estagio-4 5s var(--fase-pontos, 0s) infinite; }
-.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento) #p2 { animation: estagio-3 5s var(--fase-pontos, 0s) infinite; }
-.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento) #p3 { animation: estagio-2 5s var(--fase-pontos, 0s) infinite; }
-.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento) #p4 { animation: estagio-1 5s var(--fase-pontos, 0s) infinite; }
+.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento, [data-tipo-personalizado]) #p1{ animation: estagio-4 5s var(--fase-pontos, 0s) infinite; }
+.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento, [data-tipo-personalizado]) #p2 { animation: estagio-3 5s var(--fase-pontos, 0s) infinite; }
+.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento, [data-tipo-personalizado]) #p3 { animation: estagio-2 5s var(--fase-pontos, 0s) infinite; }
+.card-atividade:is(.tarefa, .projeto, .teste, .prova, .evento, [data-tipo-personalizado]) #p4 { animation: estagio-1 5s var(--fase-pontos, 0s) infinite; }
 
 @keyframes estagio-1 {
   0% { background: var(--cor-escura); box-shadow: 0 0 3px var(--cor-escura); }
@@ -2072,7 +2073,7 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
 }
 
 /* O formulário fica dentro da altura disponível, sem rolar toda a página ao remover um anexo. */
-.conteudo-tipo:has(#formu-all) { height: 100%; }
+
 
 #formu-all {
   --width-li: min(350px, (100vw - 10px) / var(--escala-altura-interface));
@@ -2201,13 +2202,13 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
   border: none;
 }
 
-#deslizador-container {
+#deslizador-container, :is(#cor-modal,#area-modal,#tipo-modal) .cor-trilho, :is(#cor-modal,#area-modal,#tipo-modal) .cor-mapa {
   position: relative;
   width: 100%;
   height: calc(2 * var(--valor-vh));
 }
 
-#deslizador-trilha {
+#deslizador-trilha, #cor-matiz-trilha, #cor-mapa-trilha {
   position: absolute;
   top: 50%;
   left: 0;
@@ -2223,7 +2224,7 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
     inset  4px  4px 8px rgba(var(--cor-inset-escuro), 0.05);
 }
 
-#deslizador-bola {
+#deslizador-bola, :is(#cor-modal,#area-modal,#tipo-modal) .cor-bola {
   position: absolute;
   top: 50%;
   height: 100%;
@@ -2581,11 +2582,11 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
 
 
 /* ===== CAMPO: LOCAL (TOGGLE) ===== */
-.campo-local {
+.campo-prioridade {
   height: calc(6.5 * var(--valor-vh));
 }
 
-#container-local {
+#container-prioridade {
   display: flex;
   align-items: center;
   gap: 15px;
@@ -2594,7 +2595,7 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
   height: calc(5 * var(--valor-vh));
 }
 
-#container-local h2 {
+#container-prioridade > label {
   margin: 0;
   font-size: 105%;
   background: rgb(var(--cor-letra-apagada));
@@ -2605,7 +2606,7 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
   transition: color 0.275s ease;
 }
 
-#local-sala.ativo {
+#container-prioridade:has(#prioridade-baixa:checked) > label[for="prioridade-baixa"] {
   background: rgb(var(--cor-principal-claro));
   -webkit-background-clip: text;
   background-clip: text;
@@ -2615,7 +2616,7 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
     -1.5px 2px 2px rgba(var(--cor-relevo-claro), 0.25);
 }
 
-#local-casa.ativo {
+#container-prioridade:has(#prioridade-alta:checked) > label[for="prioridade-alta"] {
   background: rgb(var(--cor-principal-escuro));
   -webkit-background-clip: text;
   background-clip: text;
@@ -2625,14 +2626,14 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
     -1.5px 2px 2px rgba(var(--cor-relevo-claro), 0.25);
 }
 
-#container-chave-local {
+#container-chave-prioridade {
   position: relative;
   border-radius: 50px;
   width: calc(var(--width-li) * 0.175);
   height: calc(2 * var(--valor-vh));
 }
 
-.controle-local-invisivel {
+.controle-prioridade-invisivel {
   -webkit-appearance: none;
   appearance: none;
   position: absolute;
@@ -2672,12 +2673,12 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
     inset -1.5px -1.5px 3px rgba(var(--cor-inset-escuro), 0.2);
 }
 
-.controle-local-invisivel:checked + .trilha-fundo {
+.controle-prioridade-invisivel:checked + .trilha-fundo {
   background: rgb(var(--cor-principal-escuro));
   outline: 3.75px solid rgb(var(--cor-principal-escuro));
 }
 
-.controle-local-invisivel:checked + .trilha-fundo > .botao-bola {
+.controle-prioridade-invisivel:checked + .trilha-fundo > .botao-bola {
   transform: translateX(calc((var(--width-li) * 0.175) - calc(2 * var(--valor-vh))));
 }
 
@@ -2751,11 +2752,11 @@ input[type="range"]:focus-visible, .controle-local-invisivel:focus-visible + .tr
 #lista-campos-formulario.descricao-expandida { --expansao-descricao: 1; }
 
 /* A borda do editor cobre as linhas sem deslocá-las. */
-#lista-campos-formulario .campo-local { --ordem-saida: 0; }
-#lista-campos-formulario .campo-data  { --ordem-saida: 1; }
-#lista-campos-formulario .campo-tipo  { --ordem-saida: 2; }
-#lista-campos-formulario .campo-prof  { --ordem-saida: 3; }
-#lista-campos-formulario .campo-area  { --ordem-saida: 4; }
+#lista-campos-formulario .campo-prioridade { --ordem-saida: 2; }
+#lista-campos-formulario .campo-data  { --ordem-saida: 0; }
+#lista-campos-formulario .campo-tipo  { --ordem-saida: 1; }
+#lista-campos-formulario .campo-prof  { --ordem-saida: 4; }
+#lista-campos-formulario .campo-area  { --ordem-saida: 3; }
 
 #lista-campos-formulario > li:not(.bloco-descricao, #secao-envio) {
   --saida: clamp(0, 6 * var(--expansao-descricao) - var(--ordem-saida), 1);
@@ -5457,21 +5458,21 @@ li.erro-envio #entrada-link + .preview-link {
   opacity: 0.8;
 }
 
-#exibir-sala.exibindo {
+#exibir-baixa.exibindo {
   background: rgb(var(--cor-principal-claro));
   text-shadow:
     0 0 5px rgba(var(--cor-principal-claro), 0.35),
    -1.5px 2px 2px rgba(var(--cor-relevo-claro), 0.35);
 }
 
-#exibir-casa.exibindo {
+#exibir-alta.exibindo {
   background: rgb(var(--cor-principal-escuro));
   text-shadow:
     0 0 5px rgba(var(--cor-principal-escuro), 0.35),
    -1.5px 2px 2px rgba(var(--cor-relevo-claro), 0.35);
 }
 
-#exibir-sala.exibindo, #exibir-casa.exibindo {
+#exibir-baixa.exibindo, #exibir-alta.exibindo {
   opacity: 1;
 }
 
@@ -5688,8 +5689,8 @@ li.erro-envio #entrada-link + .preview-link {
 /* ── Base: clip de texto com relevo ────────────────────── */
 .texto-manual-comum,
 #manual-proximo-filtro-e,
-#manual-proximo-filtro-sala,
-#manual-proximo-filtro-casa,
+#manual-proximo-filtro-baixa,
+#manual-proximo-filtro-alta,
 #manual-proximo-data,
 #manual-material-horario,
 #manual-material-drive,
@@ -5701,8 +5702,8 @@ li.erro-envio #entrada-link + .preview-link {
 }
 
 /* ── Variante com glow (usa --clip-cor definida no seletor) */
-#manual-proximo-filtro-sala,
-#manual-proximo-filtro-casa,
+#manual-proximo-filtro-baixa,
+#manual-proximo-filtro-alta,
 #manual-material-horario,
 #manual-material-drive,
 #manual-material-plataforma {
@@ -5717,11 +5718,11 @@ li.erro-envio #entrada-link + .preview-link {
 
 #manual-proximo-data       { background: rgb(var(--cor-letra)); }
 
-#manual-proximo-filtro-sala {
+#manual-proximo-filtro-baixa {
   --clip-cor: var(--cor-principal-claro);
   background: rgb(var(--clip-cor));
 }
-#manual-proximo-filtro-casa {
+#manual-proximo-filtro-alta {
   --clip-cor: var(--cor-principal-escuro);
   background: rgb(var(--clip-cor));
 }
@@ -7327,7 +7328,7 @@ body:has(#guia-sala) #modal-manual-overlay .manual-config-item-notificacoes {
 }
 .campo-area #texto-materia { --tom-area: rgb(var(--cor-texto-materia)); }
 .campo-area #deslizador-trilha { outline-color: transparent !important; }
-.campo-area #deslizador-trilha::after {
+.campo-area #deslizador-trilha::after, #cor-matiz-trilha::after {
   content: '';
   position: absolute;
   inset: -3.75px;
@@ -8146,7 +8147,7 @@ body { width:100%; max-width:100%; }
  font-feature-settings:"liga" 0,"clig" 0,"dlig" 0,"hlig" 0 !important;
 }
 /* Conhecimentos ausentes ou não reconhecidos mantêm um card legível. */
-.card-atividade:not(.matematica,.itinerario,.linguagens,.humanas,.natureza,.integrado) {
+.card-atividade:not(.extra,.matematica,.itinerario,.linguagens,.humanas,.natureza,.integrado) {
   --cor-area: 128, 136, 145;
   background: rgb(var(--cor-area));
   box-shadow: 0 0 10px rgba(var(--cor-area), .75);

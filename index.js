@@ -3,7 +3,7 @@ function criarEstadoVazioHTML(tipo) {
   const mensagens = {
     drive: ['nenhum drive disponível', 'Os drives compartilhados pelos professores aparecerão aqui.'],
     erro: ['atividades indisponíveis', 'Não foi possível carregar as atividades. Verifique a conexão e tente novamente.'],
-    atividades: ['nenhuma atividade', 'Não há atividades para este dia e local.'],
+    atividades: ['nenhuma atividade', 'Não há atividades com essa prioridade neste dia.'],
     proximas: ['nenhuma atividade próxima', 'As próximas atividades aparecerão aqui quando estiverem disponíveis.']
   };
   const [titulo, descricao] = mensagens[tipo] || mensagens.atividades;
@@ -286,14 +286,19 @@ async function carregarDadosAtividades() {
   if (!window._salaAtual) { todosDados = []; falhaAtividades = false; return; }
   try {
     const salaId = window._salaAtual.id;
-    const url = `/api/atividades?sala_id=${salaId}`;
+    const url = `/api/atividades?sala_id=${salaId}&catalogo=1`;
     const response = await fetch(url);
     if (!response.ok) throw new Error('Erro ao carregar dados');
-    const data = await response.json();
-    if (busca !== ultimaBuscaAtividades) return;
-    if (!Array.isArray(data)) throw new Error('Lista de atividades inválida');
+    const {atividades, tipos, areas} = await response.json();
+    if (busca !== ultimaBuscaAtividades || salaId !== window._salaAtual?.id) return;
+    if (![atividades, tipos, areas].every(Array.isArray)) throw new Error('Dados de atividades inválidos');
+    window.areaAtividade.lerCatalogo(areas);
+    window.tiposAtividade.lerCatalogo(tipos);
     falhaAtividades = false;
-    todosDados = data.map((item) => {
+    todosDados = atividades.map((item) => {
+      if (item.prioridade !== 'baixa' && item.prioridade !== 'alta') {
+        item.prioridade = prioridadeDoLink(normalizarTexto(item.local));
+      }
       if (item.data && typeof item.data === 'string' && item.data.includes('-')) {
         const [ano, mes, dia] = item.data.split('-');
         item.data = `${String(dia).padStart(2,'0')}/${String(mes).padStart(2,'0')}/${ano}`;
@@ -662,8 +667,7 @@ async function _abrirAtividadeNotificacaoPendente() {
     if (botaoCalendario) botaoCalendario.click();
 
     renderizarCalendarioComEventos();
-    abrirPainelDia(dia, mes - 1, atividade.data);
-    alternarFiltroLocal(normalizarTexto(atividade.local));
+    abrirPainelDia(dia, mes - 1, atividade.data, atividade.prioridade);
 
     const card = Array.from(
       document.querySelectorAll('#lista-atividades-dia .card-atividade')
@@ -1502,13 +1506,17 @@ function _exibirConfirmacaoApagar(card) {
 const conteudoTipo = document.getElementById('conteudo-tipo');
 
 let todosDados            = [];
-let opcaoSelecionadaLocal = 'casa';
-let dataSelecionadaStr    = '';
+let prioridadeSelecionadaDia = 'alta';
+let dataSelecionadaStr = '';
+const _filtroExibicao = { baixa: true, alta: true };
 
-// ── Filtro global de exibição (painel configurações) ──────
-// Controla quais locais aparecem no calendário e em "próximo".
-// Regra: pelo menos um sempre ativo; padrão = só casa.
-const _filtroExibicao = { sala: false, casa: true };
+function prioridadeDoLink(valor) {
+  return valor === 'casa' || valor === 'alta' ? 'alta' : 'baixa';
+}
+
+function atividadeVisivel(item) {
+  return item.rascunho === true || _filtroExibicao[item.prioridade] === true;
+}
 let intervaloCicloCores   = null;
 
 let containerDias, containerSemanas, elementoDataAtual;
@@ -1548,26 +1556,25 @@ function dataFormularioJiesc(){
  }).join('/');
 }
 function periodoJiesc(item){
- const texto=String(item?.descricao_detalhes||''),matches=[...texto.matchAll(/!JIESC\(([^)]*)\)/gi)];
- if(matches.length!==1)return null;
- const inicio=dataCivilJiesc(item.data),fim=dataCivilJiesc(matches[0][1]);
- return inicio!==null&&fim!==null&&fim>=inicio&&fim-inicio<=13*86400000?{inicio,fim,comando:matches[0][0]}:null;
+  if (!item?.data_fim) return null;
+  const inicio = dataCivilJiesc(item.data);
+  const fim = dataCivilJiesc(item.data_fim.split('-').reverse().join('/'));
+  if (inicio == null || fim == null || fim <= inicio || fim-inicio > 13*86400000) return null;
+  return {inicio, fim};
 }
 function atividadeNoDia(item, data) {
   if (item.data === data) return true;
-  if (!String(item.descricao_detalhes || '').includes('!')) return false;
+  if (!item.data_fim) return false;
   const periodo = periodoJiesc(item);
   if (!periodo) return false;
   const dia = dataCivilJiesc(data);
   return dia !== null && dia >= periodo.inicio && dia <= periodo.fim;
 }
-function itemVisualJiesc(item){const p=periodoJiesc(item);return p?{...item,descricao_detalhes:item.descricao_detalhes.replace(p.comando,'')}:item;}
 
 function _contarCaracteresUteis(texto, ignorarComandos = false) {
   let valor = String(texto || '');
   if (ignorarComandos) {
-    const item = { data: dataFormularioJiesc(), descricao_detalhes: valor };
-    valor = itemVisualJiesc(item).descricao_detalhes.replace(/!(?:halloween|minecraft|chocolate)\b/gi, '');
+    valor = valor.replace(/!(?:halloween|minecraft|chocolate)\b/gi, '');
   }
   return valor.replace(/\s/g, '').length;
 }
@@ -1693,7 +1700,7 @@ const temaQuadro = (() => {
   let fimSimples;
 
   function vincularCor() {
-    const tom = 'var(--tom-' + nomesTons[cor];
+    const tom = 'var(--tom-' + window.corPersonalizada.nome(nomesTons[cor]);
     root.style.setProperty('--cor-principal-escuro', tom + '-escuro)');
     root.style.setProperty('--cor-principal-claro', tom + '-claro)');
   }
@@ -1800,7 +1807,7 @@ function atualizarFavicon(idxOverride) {
   } catch(e) {}
 
   const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const [el, cl, ed, cd] = _TOMS[nome];
+  const [el, cl, ed, cd] = window.corPersonalizada.favicon(nome, _TOMS[nome]);
   const escuro = dark ? ed : el;
   const claro  = dark ? cd : cl;
 
@@ -2072,6 +2079,7 @@ async function transicionarPainel(renderizar, animarEntrada = true, sentido = 1)
   transicaoPainelAtual?.cancel();
   if (!reduzir && painel.children.length && getComputedStyle(painel).display!=='none') {
     const saida=painel.animate([{opacity:opacidade,translate:deslocamento},{opacity:0,translate:(sentido*12)+'px'}],{duration:120,easing:'ease-in',fill:'both'});
+    window.datasAtividade?.recolherHoje(painel,saida.effect.getTiming().duration);
     transicaoPainelAtual=saida;
     await saida.finished.catch(()=>{});
     if(sequencia!==sequenciaPainel) return;
@@ -2250,7 +2258,7 @@ const finalizarTrocaCor = (() => {
       return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
     });
   };
-  document.addEventListener('click', e => {
+  function aoEscolherCor(e) {
     const esfera = e.target.closest?.('[id^="cfg-esfera-"]');
     if (!esfera) return;
     clearTimeout(espera);
@@ -2278,7 +2286,9 @@ const finalizarTrocaCor = (() => {
       };
       pintar(); ciclo = setInterval(pintar, 80);
     }, 3000);
-  });
+  }
+  document.addEventListener('click', aoEscolherCor);
+  document.addEventListener('cor-aplicada', aoEscolherCor);
 })();
 
 function montarPainelConfig() {
@@ -2312,7 +2322,7 @@ function montarPainelConfig() {
           </div>
         </div>
         <div class="painel-cor">
-          ${ORDEM_PALETA.map(i => `
+          ${ORDEM_PALETA.filter(i => i !== 6).concat(6).map(i => `
           <span class="painel-cor-esfera" id="cfg-esfera-${i}" data-cfg-esfera="${i}"></span>`).join('')}
         </div>
       </div>
@@ -2320,9 +2330,9 @@ function montarPainelConfig() {
       <!-- Exibição -->
       <div class="tema-container-exibicao">
         <h2 class="texto-config">Exibição:</h2>
-        <div class="painel-exibir">
-          <button id="exibir-sala">sala</button>
-          <button id="exibir-casa">casa</button>
+        <div class="painel-exibir" role="group" aria-label="Prioridades exibidas">
+          <button id="exibir-baixa" data-prioridade="baixa">baixa</button>
+          <button id="exibir-alta" data-prioridade="alta">alta</button>
         </div>
       </div>
 
@@ -2457,27 +2467,27 @@ function montarPainelConfig() {
     habilitarBotao(el, nome[0].toUpperCase() + nome.slice(1));
     el.setAttribute('aria-pressed', 'false');
     if (i === temaQuadro.cor) destacarCor(el);
-    el.addEventListener('click', () => {
+    const selecionar = () => {
       destacarCor(el);
       temaQuadro.selecionarCor(i);
-    });
+    };
+    if (nome === 'cinza') window.corPersonalizada.instalar(el, selecionar);
+    else el.addEventListener('click', selecionar);
   });
 
-  // ── Botões sala/casa ──
+  const botoesExibicao = document.querySelectorAll('.painel-exibir [data-prioridade]');
   function _sincronizarBotoesExibicao() {
-    const btnSala = document.getElementById('exibir-sala');
-    const btnCasa = document.getElementById('exibir-casa');
-    if (btnSala) btnSala.classList.toggle('exibindo', _filtroExibicao.sala);
-    if (btnCasa) btnCasa.classList.toggle('exibindo', _filtroExibicao.casa);
-    btnSala?.setAttribute('aria-pressed', String(_filtroExibicao.sala));
-    btnCasa?.setAttribute('aria-pressed', String(_filtroExibicao.casa));
+    for (const botao of botoesExibicao) {
+      const ativa = _filtroExibicao[botao.dataset.prioridade];
+      botao.classList.toggle('exibindo', ativa);
+      botao.setAttribute('aria-pressed', String(ativa));
+    }
   }
 
-  function _toggleExibicao(local) {
-    // Impede desativar se for o único ativo
-    const outro = local === 'sala' ? 'casa' : 'sala';
-    if (_filtroExibicao[local] && !_filtroExibicao[outro]) return;
-    _filtroExibicao[local] = !_filtroExibicao[local];
+  function _toggleExibicao(prioridade) {
+    const outra = prioridade === 'baixa' ? 'alta' : 'baixa';
+    if (!_filtroExibicao[outra]) return;
+    _filtroExibicao[prioridade] = !_filtroExibicao[prioridade];
     _sincronizarBotoesExibicao();
     _atualizarSpansFiltroManualProximo();
     // Atualiza contadores do manual do calendário se estiver aberto
@@ -2494,10 +2504,9 @@ function montarPainelConfig() {
     }
   }
 
-  const _btnExibirSala = document.getElementById('exibir-sala');
-  const _btnExibirCasa = document.getElementById('exibir-casa');
-  if (_btnExibirSala) _btnExibirSala.addEventListener('click', () => _toggleExibicao('sala'));
-  if (_btnExibirCasa) _btnExibirCasa.addEventListener('click', () => _toggleExibicao('casa'));
+  for (const botao of botoesExibicao) {
+    botao.addEventListener('click', () => _toggleExibicao(botao.dataset.prioridade));
+  }
   _sincronizarBotoesExibicao();
 
   // A seleção deve funcionar mesmo quando a biblioteca de animação está carregando.
@@ -2747,6 +2756,7 @@ async function _carregarDadosMateriais() {
           const classeArea = aula ? _areaParaClasse(aula.area) : '';
           span.className = 'aula-span' + (classeArea ? ' ' + classeArea : '');
           span.textContent = _formatarNomeProfHorario(aula ? aula.professor : null);
+          if (aula) window.areaAtividade.rotularMaterial(span, aula);
         }
         div.appendChild(span);
       });
@@ -2802,6 +2812,7 @@ function _iniciarCarrosselHorario() {
         const classeArea = aula ? _areaParaClasse(aula.area) : '';
         span.className = 'aula-span' + (classeArea ? ' ' + classeArea : '');
         span.textContent = _formatarNomeProfHorario(aula ? aula.professor : null);
+        if (aula) window.areaAtividade.rotularMaterial(span, aula);
       }
       div.appendChild(span);
     });
@@ -2880,7 +2891,7 @@ function _iniciarCardDrive() {
       itinerario: 'drive-itinerario',
       linguagens:  'drive-linguagens',
       humanas:     'drive-humanas',
-      natureza:    'drive-natureza', integrado: 'drive-integrado',
+      natureza:    'drive-natureza', integrado: 'drive-integrado', extra: 'drive-extra',
     };
     return mapa[norm] || '';
   }
@@ -2888,19 +2899,20 @@ function _iniciarCardDrive() {
   drivesGuia.forEach(d => {
     const classeArea = _areaParaClasseDrive(d.area);
     const nomeProf   = d.professor ? 'Prof. ' + d.professor : '—';
-    const areaLabel  = d.area || '—';
+    const areaLabel  = d.nome_area || d.area || '—';
 
     const card = document.createElement('div');
     card.className = 'card-drive' + (classeArea ? ' ' + classeArea : '');
     if (sessao || d.link) habilitarBotao(card, 'Drive de ' + nomeProf + ', ' + areaLabel);
     card.innerHTML = `
-      <div class="area-drive"><h2>${areaLabel}</h2></div>
+      <div class="area-drive"><h2></h2></div>
       <div class="dados-drive">
         <h2>${nomeProf}</h2>
         <div class="pontos-material"><span id="p1-material"></span><span id="p2-material"></span><span id="p3-material"></span><span id="p4-material"></span></div>
       </div>
     `;
 
+    window.areaAtividade.rotularMaterial(card,d);
     if (sessao) {
       card.classList.add('card-drive-editavel');
       card.addEventListener('click', (e) => {
@@ -2912,15 +2924,15 @@ function _iniciarCardDrive() {
         } else if (modoEditorMaterialDrive === 'apagar') {
           modoEditorMaterialDrive = 'nenhum';
           _sincronizarEstadoEditorMaterialUI('drive');
-          _exibirConfirmacaoApagarDrive(d.id, `Prof. ${d.professor || ''} (${d.area || ''})`, card);
+          _exibirConfirmacaoApagarDrive(d.id, `Prof. ${d.professor || ''} (${areaLabel})`, card);
         } else if (d.link) {
-          _exibirConfirmacaoAcessarDrive(d.link, `Prof. ${d.professor || ''} (${d.area || ''})`, d.area);
+          _exibirConfirmacaoAcessarDrive(d.link, `Prof. ${d.professor || ''} (${areaLabel})`, d.area, d.cor_area);
         }
       });
     } else {
       if (d.link) {
         card.style.cursor = 'pointer';
-        card.addEventListener('click', () => _exibirConfirmacaoAcessarDrive(d.link, `Prof. ${d.professor || ''} (${d.area || ''})`, d.area));;
+        card.addEventListener('click', () => _exibirConfirmacaoAcessarDrive(d.link, `Prof. ${d.professor || ''} (${areaLabel})`, d.area, d.cor_area));;
       }
     }
 
@@ -4054,21 +4066,33 @@ const _htmlFormulario = `
 <main id="formu-all">
   <form id="formu" method="post" enctype="multipart/form-data">
     <ul id="lista-campos-formulario">
-      <li class="campo-area">
-        <a class="nome-campo">Área:</a>
-        <div id="painel-area">
-          <h2 id="texto-materia">MATEMÁTICA</h2>
-          <div id="deslizador-container">
-            <div id="deslizador-trilha"></div>
-            <div id="deslizador-bola"></div>
-            <input type="range" min="0" max="5" step="1" value="0" id="deslizador" aria-label="Área de conhecimento" name="deslizador">
-          </div>
-        </div>
-      </li>
       <li class="campo-prof">
         <a class="nome-campo">De:</a>
         <input id="entrada-professor" aria-label="Professor ou professora" name="entrada-professor" type="text" autocomplete="off">
         <div id="visor-professor"></div>
+      </li>
+      <li class="campo-area">
+        <a class="nome-campo">Área:</a>
+        <div id="painel-area">
+          <input id="texto-materia" type="text" aria-label="Nome da área" autocomplete="off" spellcheck="false" autocapitalize="characters" enterkeyhint="done">
+          <div id="deslizador-container">
+            <div id="deslizador-trilha"></div>
+            <div id="deslizador-bola"></div>
+            <input type="range" min="0" max="6" step="1" value="0" id="deslizador" aria-label="Área de conhecimento" name="deslizador">
+          </div>
+        </div>
+      </li>
+      <li class="campo-prioridade" role="radiogroup" aria-labelledby="titulo-prioridade">
+        <span class="nome-campo" id="titulo-prioridade">Prioridade:</span>
+        <div id="container-prioridade">
+          <label for="prioridade-baixa">baixa</label>
+          <div id="container-chave-prioridade">
+            <input class="controle-prioridade-invisivel" type="radio" id="prioridade-baixa" name="prioridade" value="baixa" checked>
+            <input class="controle-prioridade-invisivel" type="radio" id="prioridade-alta" name="prioridade" value="alta">
+            <div class="trilha-fundo" aria-hidden="true"><div class="botao-bola"></div></div>
+          </div>
+          <label for="prioridade-alta">alta</label>
+        </div>
       </li>
       <li class="campo-tipo">
         <a class="nome-campo" id="nome-campo-tipo">Tipo:</a>
@@ -4081,10 +4105,10 @@ const _htmlFormulario = `
             </svg>
           </div>
           <div id="lista-opcoes">
-            <div class="opcao opcao-azul" onclick="document.getElementById('input-tipo-valor').value='Tarefa'"><span id="texto-opcao-tarefa">tarefas curriculares</span></div>
-            <div class="opcao opcao-verde" onclick="document.getElementById('input-tipo-valor').value='Projeto'"><span id="texto-opcao-projeto">projetos disciplinares</span></div>
-            <div class="opcao opcao-amarela" onclick="document.getElementById('input-tipo-valor').value='Teste'"><span id="texto-opcao-teste">simulados formativos</span></div>
-            <div class="opcao opcao-vermelha" onclick="document.getElementById('input-tipo-valor').value='Prova'"><span id="texto-opcao-prova">avaliações somativas</span></div><div class="opcao opcao-roxa" onclick="document.getElementById('input-tipo-valor').value='Evento'"><span id="texto-opcao-evento">eventos educacionais</span></div>
+            <div class="opcao opcao-azul" data-valor="Tarefa"><span id="texto-opcao-tarefa">tarefas curriculares</span></div>
+            <div class="opcao opcao-verde" data-valor="Projeto"><span id="texto-opcao-projeto">projetos disciplinares</span></div>
+            <div class="opcao opcao-amarela" data-valor="Teste"><span id="texto-opcao-teste">simulados formativos</span></div>
+            <div class="opcao opcao-vermelha" data-valor="Prova"><span id="texto-opcao-prova">avaliações somativas</span></div><div class="opcao opcao-roxa" data-valor="Evento"><span id="texto-opcao-evento">eventos educacionais</span></div>
           </div>
         </div>
       </li>
@@ -4096,17 +4120,6 @@ const _htmlFormulario = `
           <input type="text" id="mes" name="mes" aria-label="Mês" maxlength="2" placeholder="MM" inputmode="numeric" autocomplete="off">
           <span class="separador">/</span>
           <input type="text" id="ano" name="ano" aria-label="Ano" maxlength="4" placeholder="AAAA" inputmode="numeric" autocomplete="off">
-        </div>
-      </li>
-      <li class="campo-local">
-        <a class="nome-campo">Local:</a>
-        <div id="container-local">
-          <h2 id="local-sala">sala</h2>
-          <div id="container-chave-local">
-            <input class="controle-local-invisivel" type="checkbox" id="chave-local" aria-label="Atividade para casa" name="chave-local">
-            <div class="trilha-fundo"><div class="botao-bola"></div></div>
-          </div>
-          <h2 id="local-casa">casa</h2>
         </div>
       </li>
       <li class="bloco-descricao">
@@ -4194,56 +4207,10 @@ function _inicializarLogicaFormulario(itemEdicao) {
   window._formState = state;
 
   // ── Área ──────────────────────────────────────────────
-  (function inicializarSeletorArea() {
-    const deslizador = document.getElementById('deslizador');
-    const textoMateria = document.getElementById('texto-materia');
-    const deslizadorBola = document.getElementById('deslizador-bola');
-    if (!deslizador) return;
-    const cores = ['var(--cor-matematica)','var(--cor-itinerario)','var(--cor-linguagens)','var(--cor-humanas)','var(--cor-natureza)','var(--cor-integrado)'];
-    const materias = ['MATEMÁTICA','ITINERÁRIO','LINGUAGENS','HUMANAS','NATUREZA','INTEGRADO'];
-    let valorAreaAnterior = null;
-    let animacaoPalavraArea = null;
-    let versaoPalavraArea = 0;
-    function atualizarSeletorArea(valor) {
-      deslizador.setAttribute('aria-valuetext',materias[valor]);
-      const dc = document.getElementById('deslizador-container');
-      const pct = (valor / 5) * 100;
-      deslizadorBola.style.left = (pct / 100) * (dc.offsetWidth - deslizadorBola.offsetWidth) + 'px';
-      deslizadorBola.style.transform = 'translateY(-50%)';
-      const cor = cores[valor];
-      const trilha = document.getElementById('deslizador-trilha');
-      trilha.style.background = `rgb(${cor})`; if (valor !== 5 || !trilha.style.getPropertyValue("--tom-area")) { trilha.style.setProperty("--tom-area", `rgb(${cor})`); trilha.closest(".campo-area").style.setProperty("--tom-area", `rgb(${cor})`); }
-      trilha.style.outline = `3.75px solid rgb(${cor})`;
-      const novoTextoArea = materias[valor];
-      const anteriorArea = valorAreaAnterior;
-      valorAreaAnterior = valor;
-      const versaoArea = ++versaoPalavraArea;
-      animacaoPalavraArea?.cancel();
-      if (anteriorArea === null || anteriorArea === valor || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        textoMateria.textContent = novoTextoArea;
-      } else {
-        const sentidoArea = valor > anteriorArea ? 1 : -1;
-        animacaoPalavraArea = textoMateria.animate([{opacity:1,translate:'0px'},{opacity:0,translate:(sentidoArea*12)+'px'}], {duration:110,easing:'ease-in',fill:'forwards'});
-        animacaoPalavraArea.finished.then(() => {
-          if (versaoArea !== versaoPalavraArea) return;
-          textoMateria.textContent = novoTextoArea;
-          animacaoPalavraArea.cancel();
-          animacaoPalavraArea = textoMateria.animate([{opacity:0,translate:(-sentidoArea*12)+'px'},{opacity:1,translate:'0px'}], {duration:170,easing:'ease-out'});
-        }).catch(()=>{});
-      }
-      document.querySelector('.campo-area')?.classList.toggle('area-evento', valor === 5);
-      textoMateria.style.setProperty('--cor-texto-materia', `var(--cor-${['matematica','itinerario','linguagens','humanas','natureza','integrado'][valor]})`);
-      textoMateria.style.removeProperty('background');
-      textoMateria.style.removeProperty('text-shadow');
-    }
-    deslizador.addEventListener('input', () => atualizarSeletorArea(parseInt(deslizador.value)));
-    // Defer para o layout estar pronto — offsetWidth precisa do paint
-    requestAnimationFrame(() => requestAnimationFrame(() => atualizarSeletorArea(parseInt(deslizador.value))));
-  })();
+  window.areaAtividade.instalar(document.querySelector('#formu-all .campo-area'), itemEdicao);
 
   // ── Autocomplete professor ─────────────────────────────
   (function inicializarAutocompleteProf() {
-    const nomes = window._listaProfessores || [];
     const realInput = document.getElementById('entrada-professor');
     const visorDiv = document.getElementById('visor-professor');
     if (!realInput) return;
@@ -4255,7 +4222,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
       const typed = realInput.value;
       const cur = realInput.selectionStart ?? typed.length;
       if (!typed) { visorDiv.innerHTML = '<span class="cursor-falso"></span>'; currentSuggestion = ''; return; }
-      const match = nomes.find(n => semAcento(n.toLowerCase()).startsWith(semAcento(typed.toLowerCase())));
+      const match = (window._listaProfessores || []).find(n => semAcento(n.toLowerCase()).startsWith(semAcento(typed.toLowerCase())));
       const esc = s => s.replace(/</g,'&lt;').replace(/>/g,'&gt;');
       const ante = esc(typed.substring(0, cur));
       const post = esc(typed.substring(cur));
@@ -4273,7 +4240,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
       if (v !== e.target.value) { const s = e.target.selectionStart; e.target.value = v; e.target.setSelectionRange(s,s); }
       atualizar();
     });
-    document.addEventListener('selectionchange', () => { if (document.activeElement === realInput) atualizar(); });
+    realInput.addEventListener('selectionchange', () => { if (document.activeElement === realInput) atualizar(); });
     realInput.addEventListener('focus', () => { visorDiv.classList.add('input-focado'); atualizar(); });
     realInput.addEventListener('blur', () => {
       visorDiv.classList.remove('input-focado');
@@ -4287,7 +4254,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
         const typed = realInput.value;
         visorDiv.innerHTML = typed
           ? `<span class="texto-digitado">${esc(typed)}</span>`
-          : `<span class="texto-sugestao texto-placeholder-visor">${realInput.getAttribute('placeholder') || 'profesor(a)'}</span>`;
+          : `<span class="texto-sugestao texto-placeholder-visor">${realInput.getAttribute('placeholder') || 'fulano(a)'}</span>`;
       }
     });
     realInput.addEventListener('keydown', e => {
@@ -4300,97 +4267,11 @@ function _inicializarLogicaFormulario(itemEdicao) {
     ['paste','copy','cut','contextmenu','selectstart'].forEach(ev => realInput.addEventListener(ev, e => e.preventDefault()));
     realInput.addEventListener('mousedown', () => setTimeout(atualizar, 10));
     // Inicializa o visor com placeholder se campo vazio
-    if (!realInput.value) visorDiv.innerHTML = `<span class="texto-sugestao texto-placeholder-visor">${realInput.getAttribute('placeholder') || 'profesor(a)'}</span>`;
+    if (!realInput.value) visorDiv.innerHTML = `<span class="texto-sugestao texto-placeholder-visor">${realInput.getAttribute('placeholder') || 'fulano(a)'}</span>`;
   })();
 
   // ── Seletor de tipo ───────────────────────────────────
-  (function inicializarSeletorTipo() {
-    const menuInterno = document.getElementById('menu-interno');
-    const menuExterno = document.getElementById('menu-externo');
-    const opcoes = document.querySelectorAll('.opcao');
-    if (!menuInterno) return;
-    const lista = menuExterno.querySelector('#lista-opcoes');
-    habilitarBotao(menuInterno);
-    menuInterno.setAttribute('aria-controls', lista.id);
-    menuInterno.setAttribute('aria-expanded', 'false');
-    lista.inert = true;
-    let ultimaSelecionada = null;
-    let animando = false;
-    function fechar() {
-      if (animando || !menuExterno.classList.contains('ativo')) return;
-      menuInterno.setAttribute('aria-expanded', 'false');
-      lista.inert = true;
-      animando = true;
-      menuExterno.classList.add('estado-fechando');
-      setTimeout(() => { menuExterno.classList.remove('ativo','estado-fechando'); animando = false; }, 650);
-    }
-    function abrir() {
-      if (animando) return;
-      lista.inert = false;
-      menuInterno.setAttribute('aria-expanded', 'true');
-      menuExterno.classList.remove('estado-fechando');
-      menuExterno.classList.add('ativo');
-    }
-    menuInterno.addEventListener('click', e => {
-      if (animando) return;
-      if (menuExterno.classList.contains('ativo')) return fechar();
-      abrir();
-      if (!e.detail) [...opcoes].find(o => o !== ultimaSelecionada)?.focus();
-    });
-    menuExterno.addEventListener('keydown', e => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        menuInterno.focus();
-        fechar();
-        return;
-      }
-      if (!['ArrowDown','ArrowUp','Home','End'].includes(e.key) || animando) return;
-      e.preventDefault();
-      abrir();
-      const itens = [...opcoes].filter(o => o !== ultimaSelecionada);
-      const pos = itens.indexOf(e.target);
-      const proximo = e.key === 'Home' ? 0 : e.key === 'End' ? itens.length - 1 :
-        e.key === 'ArrowUp' ? (pos <= 0 ? itens.length - 1 : pos - 1) : (pos + 1) % itens.length;
-      itens[proximo]?.focus();
-    });
-    menuExterno.addEventListener('focusout', e => {
-      if (e.relatedTarget && !menuExterno.contains(e.relatedTarget)) fechar();
-    });
-    opcoes.forEach(opcao => {
-      habilitarBotao(opcao);
-      opcao.addEventListener('click', e => {
-        e.stopPropagation();
-        if (ultimaSelecionada && ultimaSelecionada !== opcao) ultimaSelecionada.style.display = '';
-        const textoSpan = document.getElementById('texto-selecao');
-        const styles = window.getComputedStyle(opcao);
-        const corOp = styles.getPropertyValue('--cor-op').trim();
-        const corOpClaro = styles.getPropertyValue('--cor-op-claro').trim();
-        textoSpan.textContent = opcao.textContent;
-        if (corOp) { menuExterno.style.setProperty('--cor-op', corOp); textoSpan.style.background = `rgb(${corOp})`; }
-        if (corOpClaro) {
-          menuInterno.style.backgroundColor = `rgb(${corOpClaro})`;
-          menuInterno.style.boxShadow = `0 0 7.5px rgba(${corOpClaro},1)`;
-          textoSpan.style.textShadow = `-1.5px 2px 2px rgba(${corOpClaro},0.5),0 0 5px rgba(${corOp},0.3)`;
-        }
-        if (document.activeElement === opcao) menuInterno.focus({preventScroll:true});
-        opcao.style.display = 'none';
-        ultimaSelecionada = opcao;
-        setTimeout(() => fechar(), 100);
-      });
-    });
-    document.addEventListener('click', e => { if (!menuExterno.contains(e.target) && menuExterno.classList.contains('ativo')) fechar(); });
-  })();
-
-  // ── Chave local ───────────────────────────────────────
-  (function inicializarChaveLocal() {
-    const alt = document.getElementById('chave-local');
-    const sala = document.getElementById('local-sala');
-    const casa = document.getElementById('local-casa');
-    if (!alt) return;
-    function atualizar() { sala.classList.toggle('ativo', !alt.checked); casa.classList.toggle('ativo', alt.checked); }
-    atualizar();
-    alt.addEventListener('change', atualizar);
-  })();
+  window.tiposAtividade.instalar(itemEdicao);
 
   // ── Campos data ───────────────────────────────────────
   (function inicializarCamposData() {
@@ -4617,6 +4498,9 @@ function _inicializarLogicaFormulario(itemEdicao) {
 
       function atualizarEspelho() {
         if (!inpDet || !prevDet) return;
+        // Só suspende o corretor enquanto a descrição contém um comando.
+        if (/!(?:halloween|minecraft|chocolate)\b/i.test(inpDet.value)) inpDet.spellcheck = false;
+        else inpDet.removeAttribute('spellcheck');
         prevDet.innerHTML = formatarPreviewDescricao(inpDet.value);
         prevDet.scrollTop = inpDet.scrollTop;
         prevDet.scrollLeft = inpDet.scrollLeft;
@@ -4771,13 +4655,10 @@ function _inicializarLogicaFormulario(itemEdicao) {
       if (!formulario.isConnected) return;
       mesAtual = mes;
       anoAtual = ano;
-      diaAposEnvio = { dia, mes, data: formatarDataParaComparacao(dia, mes, ano) };
+      diaAposEnvio = formulario.elements.data_fim.value ? null : { dia, mes, data: formatarDataParaComparacao(dia, mes, ano), prioridade: formulario.elements.prioridade.value };
       document.getElementById('btn-calendario').click();
     }
 
-    const nomesProfessores = window._listaProfessores && window._listaProfessores.length
-      ? window._listaProfessores
-      : ['André Ferro','Edney','Bruno','Vinicius','Domiciano','Rayan','Bruna','Gracielle','Vitor','Monara','André Almeida','Gustavo','Ricardo','Fontenelle','Maryana','Tobias'];
     const normalizar = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 
     let sincronizacaoErroPendente = null;
@@ -4861,22 +4742,18 @@ function _inicializarLogicaFormulario(itemEdicao) {
       let ok = true;
       const profLi = document.querySelector('.campo-prof');
       const profVal = document.getElementById('entrada-professor');
-      if (!nomesProfessores.some(n => normalizar(n) === normalizar(profVal.value))) { profLi.classList.add('erro-envio'); ok = false; }
+      const professor = (window._listaProfessores || []).find(n => normalizar(n) === normalizar(profVal.value));
+      if (!professor) { profLi.classList.add('erro-envio'); ok = false; }
       const tipoLi = document.querySelector('.campo-tipo');
-      const textoSel = document.getElementById('texto-selecao');
-      if (textoSel && textoSel.textContent.trim().toLowerCase() === 'selecione') { tipoLi.classList.add('erro-envio'); ok = false; }
+      if (!window.tiposAtividade.valido(formulario.elements.tipo.value)) { tipoLi.classList.add('erro-envio'); ok = false; }
       const dataLi = document.querySelector('.campo-data');
       const d = parseInt(document.getElementById('dia').value);
       const m = parseInt(document.getElementById('mes').value);
       const a = parseInt(document.getElementById('ano').value);
-      const hoje = new Date();
-      const modoEdicaoValidacao = formulario.dataset.modoEdicao === '1';
-      let dataOk = !isNaN(d) && !isNaN(m) && !isNaN(a) && (modoEdicaoValidacao || a === hoje.getFullYear());
-      if (dataOk) { const di = new Date(a, m-1, d); if (di.getFullYear()!==a||di.getMonth()!==m-1||di.getDate()!==d) dataOk=false; }
-      if (!dataOk) {
+      if (!window.datasAtividade.validar(formulario)) {
         dataLi.classList.add('erro-envio');
-        if (!modoEdicaoValidacao && Number.isFinite(a) && a !== hoje.getFullYear()) {
-          state.avisar('ano inválido', 'Para adicionar uma atividade, use o ano de ' + hoje.getFullYear() + '.');
+        if (Number.isFinite(a) && !window.datasAtividade.anoPermitido(a)) {
+          state.avisar('ano inválido', window.datasAtividade.avisoAno);
         }
         ok = false;
       }
@@ -4899,13 +4776,15 @@ function _inicializarLogicaFormulario(itemEdicao) {
       if (!mostrarCarregamentoEnvio()) return;
 
       const fixos = {
-        deslizador: document.getElementById('deslizador')?.value ?? '',
-        'entrada-professor': document.getElementById('entrada-professor')?.value ?? '',
-        tipo: document.getElementById('input-tipo-valor')?.value ?? '',
+        area: window.areaAtividade.nomes[formulario.elements.deslizador.valueAsNumber],
+        ...window.areaAtividade.valores(document.getElementById('texto-materia')),
+        'entrada-professor': professor,
+        tipo: formulario.elements.tipo.value,
         dia: document.getElementById('dia')?.value ?? '',
         mes: document.getElementById('mes')?.value ?? '',
         ano: document.getElementById('ano')?.value ?? '',
-        'chave-local': document.getElementById('chave-local')?.checked ? 'on' : 'off',
+        data_fim: formulario.elements.data_fim.value,
+        prioridade: formulario.elements.prioridade.value,
       };
 
       // ── Modo edição: UPDATE via servidor ──
@@ -4919,16 +4798,18 @@ function _inicializarLogicaFormulario(itemEdicao) {
           return;
         }
 
-        const MATERIAS_UPD = ['MATEMÁTICA','ITINERÁRIO','LINGUAGENS','HUMANAS','NATUREZA','INTEGRADO'];
         const dadosAtualizados = {
-          area:             MATERIAS_UPD[parseInt(fixos['deslizador'], 10)] || 'DESCONHECIDO',
+          area:             fixos.area,
+          nome_area:        fixos.nome_area || null,
+          cor_area:         fixos.cor_area || null,
           professor:        fixos['entrada-professor'],
-          tipo:             fixos['tipo'],
+          tipo:             fixos.tipo,
+          prioridade:       fixos.prioridade,
           data:             (() => {
             const [d2,m2,a2] = [fixos['dia'], fixos['mes'], fixos['ano']];
             return `${a2}-${String(m2).padStart(2,'0')}-${String(d2).padStart(2,'0')}`;
           })(),
-          local:            fixos['chave-local'] === 'on' ? 'casa' : 'sala',
+          data_fim:         fixos.data_fim || null,
           descricao_titulo: primeiraSecao.querySelector('#entrada-titulo')?.value ?? '',
           descricao_detalhes: primeiraSecao.querySelector('#entrada-detalhes')?.value ?? '',
         };
@@ -5038,15 +4919,6 @@ function _inicializarLogicaFormulario(itemEdicao) {
 
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        // Área (deslizador)
-        const MATERIAS_EDIT = ['MATEMÁTICA','ITINERÁRIO','LINGUAGENS','HUMANAS','NATUREZA','INTEGRADO'];
-        const idxArea = MATERIAS_EDIT.findIndex(m => m === (itemEdicao.area || '').toUpperCase());
-        const desl = document.getElementById('deslizador');
-        if (desl && idxArea >= 0) {
-          desl.value = idxArea;
-          desl.dispatchEvent(new Event('input'));
-        }
-
         // Professor
         const profInput = document.getElementById('entrada-professor');
         if (profInput) {
@@ -5054,61 +4926,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
           requestAnimationFrame(() => { profInput.dispatchEvent(new Event('input')); });
         }
 
-        // Tipo
-        const tipoValor = document.getElementById('input-tipo-valor');
-        const textoSel  = document.getElementById('texto-selecao');
-        if (tipoValor && itemEdicao.tipo) {
-          const tipoMap = {
-            'Tarefa':  { texto: 'tarefas curriculares', cor: 'var(--cor-op-azul)',    corClaro: 'var(--cor-op-azul-claro)'    },
-            'Projeto': { texto: 'projetos disciplinares',   cor: 'var(--cor-op-verde)',   corClaro: 'var(--cor-op-verde-claro)'   },
-            'Teste':   { texto: 'simulados formativos',   cor: 'var(--cor-op-amarela)', corClaro: 'var(--cor-op-amarela-claro)' },
-            'Evento': { texto: 'eventos educacionais', cor: 'var(--cor-evento)', corClaro: 'var(--cor-evento-claro)' },
-            'Prova':   { texto: 'avaliações somativas', cor: 'var(--cor-op-vermelha)',corClaro: 'var(--cor-op-vermelha-claro)'},
-          };
-          tipoValor.value = itemEdicao.tipo;
-          const t = tipoMap[itemEdicao.tipo];
-          if (t && textoSel) {
-            textoSel.textContent = t.texto;
-            // Aplica estilos visuais semelhante ao clique manual na opção
-            const menuExtEl = document.getElementById('menu-externo');
-            const menuIntEl = document.getElementById('menu-interno');
-            // Lê a cor via CSS da opção correspondente se disponível
-            const opcaoEl = Array.from(document.querySelectorAll('.opcao')).find(o => o.textContent.trim() === t.texto);
-            if (opcaoEl) {
-              const st = window.getComputedStyle(opcaoEl);
-              const cor = st.getPropertyValue('--cor-op').trim();
-              const corC = st.getPropertyValue('--cor-op-claro').trim();
-              if (cor && menuExtEl) menuExtEl.style.setProperty('--cor-op', cor);
-              if (cor && textoSel) { textoSel.style.background = `rgb(${cor})`; }
-              if (corC && menuIntEl) {
-                menuIntEl.style.backgroundColor = `rgb(${corC})`;
-                menuIntEl.style.boxShadow = `0 0 7.5px rgba(${corC},1)`;
-                textoSel.style.textShadow = `-1.5px 2px 2px rgba(${corC},0.5),0 0 5px rgba(${cor},0.3)`;
-              }
-              opcaoEl.style.display = 'none';
-            }
-          }
-        }
-
-        // Data (DD/MM/AAAA)
-        const partes = (itemEdicao.data || '').split('/');
-        const campoDia = document.getElementById('dia');
-        const campoMes = document.getElementById('mes');
-        const campoAno = document.getElementById('ano');
-        if (campoDia) campoDia.value = partes[0] || '';
-        if (campoMes) campoMes.value = partes[1] || '';
-        if (campoAno) campoAno.value = partes[2] || '';
-        // Atualiza separadores
-        const sepsEdit = document.querySelectorAll('.separador');
-        const temDataEdit = (partes[0] || partes[1] || partes[2]);
-        sepsEdit.forEach(s => s.classList.toggle('sem-data', !temDataEdit));
-
-        // Local (casa / sala)
-        const chaveLocal = document.getElementById('chave-local');
-        if (chaveLocal) {
-          chaveLocal.checked = (itemEdicao.local || '').toLowerCase() === 'casa';
-          chaveLocal.dispatchEvent(new Event('change'));
-        }
+        document.getElementById(itemEdicao.prioridade === 'alta' ? 'prioridade-alta' : 'prioridade-baixa').checked = true;
 
         // Título e detalhes (primeira descrição, índice 0)
         const primeiraDesc = document.querySelector('.bloco-descricao');
@@ -5171,21 +4989,21 @@ const _htmlModalDrive = (semLink = false) => `
             </button>
             <h2 id="titulo-modal-drive">adicionar drive</h2>
           </li>
+          <li class="campo-autor">
+            <a class="nome-campo">De:</a>
+            <input id="entrada-autor" name="entrada-autor" type="text" aria-label="De" placeholder="fulano(a)" autocomplete="off">
+            <div id="visor-autor"></div>
+          </li>
           <li class="campo-disciplina">
             <a class="nome-campo">Área:</a>
             <div id="painel-disciplina">
-              <h2 id="texto-disciplina">MATEMÁTICA</h2>
+              <input id="texto-disciplina" type="text" aria-label="Nome da área" autocomplete="off" spellcheck="false" autocapitalize="characters" enterkeyhint="done">
               <div id="seletor-disciplina-container">
                 <div id="seletor-disciplina-trilha"></div>
                 <div id="seletor-disciplina-bola"></div>
-                <input type="range" min="0" max="5" step="1" value="0" id="seletor-disciplina" name="seletor-disciplina" aria-label="Área de conhecimento">
+                <input type="range" min="0" max="6" step="1" value="0" id="seletor-disciplina" name="seletor-disciplina" aria-label="Área de conhecimento">
               </div>
             </div>
-          </li>
-          <li class="campo-autor">
-            <a class="nome-campo">De:</a>
-            <input id="entrada-autor" name="entrada-autor" type="text" placeholder="professor(a)" autocomplete="off">
-            <div id="visor-autor"></div>
           </li>
           ${semLink ? '' : `
           <li class="campo-link" id="li-campo-link">
@@ -5210,8 +5028,6 @@ const _htmlModalDrive = (semLink = false) => `
    ══════════════════════════════════════════════════════════ */
 // Preenchido dinamicamente em carregarDadosProfessores() — veja Parte 1
 let NOMES_AUTORES_DRIVE = [];
-const DISCIPLINAS_DRIVE = ['MATEMÁTICA','ITINERÁRIO','LINGUAGENS','HUMANAS','NATUREZA','INTEGRADO'];
-const DISCIPLINAS_API   = ['matematica','itinerario','linguagens','humanas','natureza','integrado'];
 
 let _modalDriveEl = null;
 let _modalDriveItemId = null; // null = criação, número = edição
@@ -5241,38 +5057,7 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
     ? (itemEdicao ? 'editar horário' : 'editar horário')
     : (itemEdicao ? 'editar drive' : 'adicionar drive');
 
-  // ── Seletor de disciplina ──────────────────────────────
-  (function () {
-    const seletor = document.getElementById('seletor-disciplina');
-    const textoDisciplina = document.getElementById('texto-disciplina');
-    const bola  = document.getElementById('seletor-disciplina-bola');
-    const container = document.getElementById('seletor-disciplina-container');
-    if (!seletor) return;
-    const cores = ['var(--cor-matematica)','var(--cor-itinerario)','var(--cor-linguagens)','var(--cor-humanas)','var(--cor-natureza)','var(--cor-integrado)'];
-    function atualizar(v) {
-      const pct = (v / 5) * 100;
-      bola.style.left = (pct / 100) * (container.offsetWidth - bola.offsetWidth) + 'px';
-      bola.style.transform = 'translateY(-50%)';
-      const cor = cores[v]; if(v!==5)container.closest(".campo-disciplina").style.setProperty("--tom-area", `rgb(${cor})`);
-      const trilha = document.getElementById('seletor-disciplina-trilha');
-      trilha.style.background = `rgb(${cor})`;
-      trilha.style.outline = `3.75px solid rgb(${cor})`;
-      seletor.setAttribute('aria-valuetext', DISCIPLINAS_DRIVE[v]);
-      trocarPalavraEditor(textoDisciplina, DISCIPLINAS_DRIVE[v], v); textoDisciplina.closest(".campo-disciplina").classList.toggle("disciplina-integrado",v===5);
-      textoDisciplina.style.setProperty('--cor-texto-disciplina', `var(--cor-${['matematica','itinerario','linguagens','humanas','natureza','integrado'][v]})`);
-      textoDisciplina.style.removeProperty('background');
-      textoDisciplina.style.removeProperty('text-shadow');
-    }
-    seletor.addEventListener('input', () => atualizar(parseInt(seletor.value)));
-    // Defer para o layout estar pronto — offsetWidth precisa do paint
-    container.closest('.campo-disciplina').classList.add('seletor-inicializando');
-      const initVal = (itemEdicao && itemEdicao.area)
-          ? (() => { const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/g,''); return Math.max(0, DISCIPLINAS_API.indexOf(norm(itemEdicao.area))); })()
-          : 0;
-        seletor.value = initVal;
-        atualizar(initVal);
-      requestAnimationFrame(()=>requestAnimationFrame(()=>container.closest('.campo-disciplina').classList.remove('seletor-inicializando')));
-  })();
+  window.areaAtividade.instalar(_modalDriveEl.querySelector('.campo-disciplina'), itemEdicao);
 
   // ── Autocomplete autor ────────────────────────────────
   (function () {
@@ -5304,7 +5089,7 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
       if (v !== e.target.value) { const s = e.target.selectionStart; e.target.value = v; e.target.setSelectionRange(s,s); }
       atualizar();
     });
-    document.addEventListener('selectionchange', () => { if (document.activeElement === inp) atualizar(); });
+    inp.addEventListener('selectionchange', () => { if (document.activeElement === inp) atualizar(); });
     inp.addEventListener('focus', () => { visor.classList.add('input-focado'); atualizar(); });
     inp.addEventListener('blur', () => {
       visor.classList.remove('input-focado');
@@ -5364,6 +5149,7 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
   const btnFechar = document.getElementById('botao-fechar-drive');
   const fechar = () => {
     if (!_modalDriveEl) return;
+    document.removeEventListener('keydown', _escDrive);
     const overlay = _modalDriveEl;
     const card = overlay.querySelector('.modal-drive');
     overlay.classList.add('saindo');
@@ -5375,7 +5161,7 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
   };
   if (btnFechar) btnFechar.addEventListener('click', fechar);
   _modalDriveEl.addEventListener('click', e => { if (e.target === _modalDriveEl) fechar(); });
-  const _escDrive = e => { if (e.key === 'Escape' && _modalDriveEl) { fechar(); document.removeEventListener('keydown', _escDrive); } };
+  const _escDrive = e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) fechar(); };
   document.addEventListener('keydown', _escDrive);
 
   // ── Remover erro ao clicar na li ─────────────────────
@@ -5387,6 +5173,7 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
 
   // ── Envio ─────────────────────────────────────────────
   const form = document.getElementById('form-drive');
+  if (semLink) return fechar;
   let envioDriveEmAndamento = false;
 
   if (form) form.addEventListener('submit', async function(e) {
@@ -5401,7 +5188,7 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
     // Valida
     let ok = true;
     const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-    const autorValido = NOMES_AUTORES_DRIVE.some(n => norm(n) === norm(autor));
+    const autorValido = NOMES_AUTORES_DRIVE.find(n => norm(n) === norm(autor));
     const campoAutor = document.querySelector('.campo-autor');
     const campoLink  = document.querySelector('.campo-link');
     if (!autorValido) { if (campoAutor) campoAutor.classList.add('erro-envio'); ok = false; }
@@ -5413,8 +5200,9 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
 
     const idxArea = parseInt(seletor?.value ?? '0');
     const payload = {
-      area: DISCIPLINAS_DRIVE[idxArea],
-      professor: autor,
+      area: window.areaAtividade.nomes[idxArea],
+      ...window.areaAtividade.valores(document.getElementById('texto-disciplina')),
+      professor: autorValido,
       ...(semLink ? {} : { link }),
       ...(window._salaAtual?.id ? { sala_id: window._salaAtual.id } : {}),
     };
@@ -5500,29 +5288,12 @@ function _dataAtualFormatada() {
 }
 
 // ── Utilitário: texto do filtro atual ────────────────────
-function _textoFiltroAtual() {
-  const temCasa = _filtroExibicao.casa;
-  const temSala = _filtroExibicao.sala;
-
-  if (temCasa && temSala) return 'casa e sala';
-  if (temCasa) return 'casa';
-  if (temSala) return 'sala';
-
-  return 'casa e sala';
-}
-
 function _atualizarSpansFiltroManualProximo() {
-  const spanSala = document.getElementById('manual-proximo-filtro-sala');
-  const spanE    = document.getElementById('manual-proximo-filtro-e');
-  const spanCasa = document.getElementById('manual-proximo-filtro-casa');
-  if (!spanSala || !spanE || !spanCasa) return;
-
-  const temSala = _filtroExibicao.sala;
-  const temCasa = _filtroExibicao.casa;
-
-  spanSala.style.display = temSala ? '' : 'none';
-  spanCasa.style.display = temCasa ? '' : 'none';
-  spanE.style.display    = (temSala && temCasa) ? '' : 'none';
+  const {baixa, alta} = _filtroExibicao;
+  for (const [chave, ativa] of Object.entries({baixa, alta, e: baixa && alta})) {
+    const span = document.getElementById('manual-proximo-filtro-' + chave);
+    if (span) span.style.display = ativa ? '' : 'none';
+  }
 }
 
 // ── Escape básico para HTML ──────────────────────────────
@@ -5559,12 +5330,7 @@ function _popularContadoresManuais(root) {
   const hoje = new Date();
   hoje.setHours(0, 0, 0, 0);
 
-  const contagem = {
-    tarefa: 0,
-    projeto: 0,
-    teste: 0,
-    prova: 0, evento: 0
-  };
+  const contagem = Object.fromEntries(window.tiposAtividade.chaves().map(chave=>[chave,0]));
 
   (todosDados || []).forEach(item => {
     const tipo = normalizarTexto(item.tipo);
@@ -5572,39 +5338,12 @@ function _popularContadoresManuais(root) {
     if (!(tipo in contagem)) return;
     if (!item.data || !item.data.includes('/')) return;
 
-    // Provas aparecem sempre; os demais tipos seguem o filtro casa/sala.
-    if (!['evento','prova'].includes(tipo)) {
-      const loc = normalizarTexto(item.local);
-      if (!_filtroExibicao.casa && loc === 'casa') return;
-      if (!_filtroExibicao.sala && loc === 'sala') return;
-    }
+    if (!atividadeVisivel(item)) return;
 
-    const [d, m, a] = item.data.split('/');
-    const dataItem = new Date(Number(a), Number(m) - 1, Number(d));
-    dataItem.setHours(0, 0, 0, 0);
-
-    if (dataItem >= hoje) contagem[tipo]++;
+    if (ultimoDiaAtividade(item) >= hoje) contagem[tipo]++;
   });
 
-  const map = {
-    tarefa: 'manual-tarefa',
-    projeto: 'manual-projeto',
-    teste: 'manual-teste',
-    prova: 'manual-prova', evento: 'manual-evento'
-  };
-
-  Object.entries(map).forEach(([tipo, id]) => {
-    const el = (root || document).querySelector(`#${id}`);
-    if (!el) return;
-
-    const span = el.querySelector('.quantidade-atividade');
-    if (!span) return;
-
-    const h2 = span.querySelector('h2');
-
-    if (h2) h2.textContent = contagem[tipo] || 0;
-    else span.textContent = contagem[tipo] || 0;
-  });
+  window.tiposAtividade.atualizarManual(root || document,contagem);
 }
 
 // ── Conteúdo HTML interno por aba ────────────────────────
@@ -5638,13 +5377,12 @@ function _htmlConteudoManual(abaId) {
 
   if (abaId === 'bnt-proximo') {
     const data = _dataAtualFormatada();
-    const filtro = _textoFiltroAtual();
 
     return `
       <li>
         <div class="manual-texto-simples">
           <span class="texto-manual-comum">atividades próximas a partir de <span id="manual-proximo-data">${data}</span>,
-          para <span id="manual-proximo-filtro-sala">sala</span><span id="manual-proximo-filtro-e"> e </span><span id="manual-proximo-filtro-casa">casa</span></span>
+          com prioridade <span id="manual-proximo-filtro-baixa">baixa</span><span id="manual-proximo-filtro-e"> e </span><span id="manual-proximo-filtro-alta">alta</span></span>
         </div>
       </li>`;
   }
@@ -5747,19 +5485,19 @@ function _vincularPreviaManual(overlay, signal) {
   function lerCampos() {
     // Área
     const textoMateria = document.getElementById('texto-materia');
-    const area = textoMateria ? textoMateria.textContent.trim() : 'MATEMÁTICA';
+    const area = window.areaAtividade.nomes[document.getElementById('deslizador')?.valueAsNumber ?? 0];
     if (areaEl) areaEl.textContent = area;
+    window.areaAtividade.rotular(card, window.areaAtividade.valores(textoMateria));
 
     // Normaliza área para classe CSS
-    const areaNorm = (area === 'INTEGRADO' ? 'INTEGRADO' : area).toLowerCase()
+    const areaNorm = area.toLowerCase()
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '');
 
     // Tipo
     const inputTipo = document.getElementById('input-tipo-valor');
     const tipoRaw = inputTipo ? inputTipo.value.trim() : '';
-    const tipoNorm = tipoRaw.toLowerCase()
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '');
-    const tiposValidos = ['tarefa', 'projeto', 'teste', 'prova', 'evento'];
+    const tipoNorm = normalizarTexto(tipoRaw);
+    const tiposValidos = window.tiposAtividade.chaves();
     const tipoValido = tiposValidos.includes(tipoNorm) ? tipoNorm : '';
 
     if (tagEl) {
@@ -5783,6 +5521,7 @@ function _vincularPreviaManual(overlay, signal) {
       + (areaNorm ? ' ' + areaNorm : '')
       + (tipoValido ? ' ' + tipoValido : '');
 
+    window.tiposAtividade.rotular(card,tipoValido);
     // Bolinhas: sem tipo → forçar cor-branco-claro via inline; com tipo → deixar CSS animar
     const bolinhas = card.querySelectorAll('#p1, #p2, #p3, #p4');
     bolinhas.forEach(b => {
@@ -5825,7 +5564,7 @@ function _vincularPreviaManual(overlay, signal) {
 
     window._aplicarHalloweenPrevia?.(card,detVal);
     window._aplicarMinecraftPrevia?.(card,detVal);
-    window._aplicarJiescPrevia?.(card,detVal);
+    window.datasAtividade?.rotular(card, {data:dataFormularioJiesc(),data_fim:document.getElementById('data-fim')?.value});
     window._aplicarChocolatePrevia?.(card,detVal);
     // Anexos — exibe os arquivos do bloco ativo no card preview
     let anexosPrevia = card.querySelector('.lista-anexos-card');
@@ -5970,6 +5709,9 @@ function abrirModalManual(abaId, aoFechar) {
         }
 
         window._salaAtual = null;
+        ultimaBuscaAtividades++;
+        todosDados = [];
+        window.tiposAtividade.lerCatalogo([]);
         window._codigoSalaAtual = null;
         try { localStorage.removeItem('salaAtual'); } catch(e) {}
         location.replace('/calendario');
@@ -6017,142 +5759,8 @@ function abrirModalManual(abaId, aoFechar) {
    Modal de horário — reutiliza modal drive sem campo de link
    ══════════════════════════════════════════════════════════ */
 function _abrirModalHorario(diaNum, posicao, aulaExistente) {
-  // aulaExistente pode ser null (aula vaga) ou objeto { dia_semana, posicao, professor, area }
-  // Monta item fake para pré-preencher o modal
-  const itemFake = aulaExistente ? {
-    id: null, // não tem id próprio — identifica por dia+posicao
-    _diaNum: diaNum,
-    _posicao: posicao,
-    area: aulaExistente.area,
-    professor: aulaExistente.professor,
-  } : { _diaNum: diaNum, _posicao: posicao };
-
-  _abrirModalDrive(aulaExistente ? itemFake : null, true /* semLink */);
-  // Sobrescreve o submit do form para salvar em grade_aulas em vez de drives
-  const form = document.getElementById('form-drive');
-  if (!form) return;
-  // Clona para remover listener de submit anterior
-  const novoForm = form.cloneNode(true);
-  form.parentNode.replaceChild(novoForm, form);
-
-  // ── Re-bind botão fechar (estava dentro do form, cloneNode removeu listener) ──
-  const btnFecharHor = document.getElementById('botao-fechar-drive');
-  if (btnFecharHor) {
-    btnFecharHor.addEventListener('click', () => {
-      if (!_modalDriveEl) return;
-      const overlay = _modalDriveEl;
-      const card = overlay.querySelector('.modal-drive');
-      overlay.classList.add('saindo');
-      if (card) card.classList.add('saindo');
-      setTimeout(() => {
-        if (overlay.parentNode) overlay.remove();
-        if (_modalDriveEl === overlay) { _modalDriveEl = null; _modalDriveItemId = null; }
-      }, 260);
-    });
-  }
-
-  // ── Re-bind seletor de disciplina (cloneNode removeu listeners) ──────────────
-  const seletorRebind   = document.getElementById('seletor-disciplina');
-  const bolaRebind      = document.getElementById('seletor-disciplina-bola');
-  const trilhaRebind    = document.getElementById('seletor-disciplina-trilha');
-  const textoRebind     = document.getElementById('texto-disciplina');
-  const containerRebind = document.getElementById('seletor-disciplina-container');
-  if (seletorRebind && bolaRebind && trilhaRebind && textoRebind && containerRebind) {
-    const coresRebind = ['var(--cor-matematica)','var(--cor-itinerario)','var(--cor-linguagens)','var(--cor-humanas)','var(--cor-natureza)','var(--cor-integrado)'];
-    function _atualizarSeletorHorario(v) {
-      const pct = (v / 5) * 100;
-      bolaRebind.style.left = (pct / 100) * (containerRebind.offsetWidth - bolaRebind.offsetWidth) + 'px';
-      bolaRebind.style.transform = 'translateY(-50%)';
-      const cor = coresRebind[v]; if(v!==5)containerRebind.closest(".campo-disciplina").style.setProperty("--tom-area", `rgb(${cor})`);
-      trilhaRebind.style.background = `rgb(${cor})`;
-      trilhaRebind.style.outline = `3.75px solid rgb(${cor})`;
-      seletorRebind.setAttribute('aria-valuetext', DISCIPLINAS_DRIVE[v]);
-      trocarPalavraEditor(textoRebind, DISCIPLINAS_DRIVE[v], v); textoRebind.closest(".campo-disciplina").classList.toggle("disciplina-integrado",v===5);
-      textoRebind.style.setProperty('--cor-texto-disciplina', `var(--cor-${['matematica','itinerario','linguagens','humanas','natureza','integrado'][v]})`);
-      textoRebind.style.removeProperty('background');
-      textoRebind.style.removeProperty('text-shadow');
-    }
-    seletorRebind.addEventListener('input', () => _atualizarSeletorHorario(parseInt(seletorRebind.value)));
-    // Pré-preencher área se houver aula existente
-    if (aulaExistente && aulaExistente.area) {
-      const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/g,'');
-      const idx = DISCIPLINAS_API.indexOf(norm(aulaExistente.area));
-      if (idx >= 0) seletorRebind.value = idx;
-    }
-    containerRebind.closest('.campo-disciplina').classList.add('seletor-inicializando');
-    _atualizarSeletorHorario(parseInt(seletorRebind.value));
-    requestAnimationFrame(()=>requestAnimationFrame(()=>containerRebind.closest('.campo-disciplina').classList.remove('seletor-inicializando')));
-  }
-
-  // ── Re-bind autocomplete de autor (cloneNode removeu listeners) ───────────────
-  (function () {
-    const nomes = NOMES_AUTORES_DRIVE;
-    const inp   = document.getElementById('entrada-autor');
-    const visor = document.getElementById('visor-autor');
-    if (!inp || !visor) return;
-    let sugestao = '';
-    const semAcento = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-    const cap = v => v.length > 0 ? v.charAt(0).toUpperCase() + v.slice(1) : v;
-    const PLACEHOLDER_AUTOR = inp.getAttribute('placeholder') || 'professor(a)';
-    function atualizar() {
-      const typed = inp.value; const cur = inp.selectionStart ?? typed.length;
-      if (!typed) { visor.innerHTML = '<span class="cursor-falso"></span>'; sugestao = ''; return; }
-      const match = nomes.find(n => semAcento(n.toLowerCase()).startsWith(semAcento(typed.toLowerCase())));
-      const esc = s => s.replace(/</g,'&lt;').replace(/>/g,'&gt;');
-      const ante = esc(typed.substring(0, cur)); const post = esc(typed.substring(cur));
-      if (match) {
-        visor.innerHTML = `<span class="texto-digitado">${ante}<span class="cursor-falso"></span>${post}</span><span class="texto-sugestao">${esc(match.substring(typed.length))}</span>`;
-        sugestao = match;
-      } else {
-        visor.innerHTML = `<span class="texto-digitado">${ante}<span class="cursor-falso"></span>${post}</span>`;
-        sugestao = '';
-      }
-    }
-    inp.addEventListener('input', e => {
-      let v = e.target.value.replace(/[^a-zA-ZÀ-ÿ\s]/g,'').replace(/^\s+/,'');
-      v = cap(v);
-      if (v !== e.target.value) { const s = e.target.selectionStart; e.target.value = v; e.target.setSelectionRange(s,s); }
-      atualizar();
-    });
-    document.addEventListener('selectionchange', () => { if (document.activeElement === inp) atualizar(); });
-    inp.addEventListener('focus', () => { visor.classList.add('input-focado'); atualizar(); });
-    inp.addEventListener('blur', () => {
-      visor.classList.remove('input-focado');
-      if (sugestao) {
-        inp.value = sugestao;
-        visor.innerHTML = `<span class="texto-digitado">${sugestao.replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span>`;
-        sugestao = '';
-      } else {
-        const esc = s => s.replace(/</g,'&lt;').replace(/>/g,'&gt;');
-        visor.innerHTML = inp.value
-          ? `<span class="texto-digitado">${esc(inp.value)}</span>`
-          : `<span class="texto-sugestao texto-placeholder-visor">${PLACEHOLDER_AUTOR}</span>`;
-      }
-    });
-    inp.addEventListener('keydown', e => {
-      if ((e.key === 'Tab' || e.key === 'Enter' || e.key === 'ArrowRight') && sugestao) {
-        if (e.key === 'Tab' && (e.shiftKey || inp.value === sugestao)) return;
-        if (e.key === 'ArrowRight' && inp.selectionStart !== inp.value.length) return;
-        e.preventDefault(); inp.value = sugestao; atualizar();
-      } else if (e.key === 'Escape') { inp.value = ''; atualizar(); }
-    });
-    inp.addEventListener('mousedown', () => setTimeout(atualizar, 10));
-    // Inicializa o visor com placeholder se campo vazio
-    if (!inp.value) visor.innerHTML = `<span class="texto-sugestao texto-placeholder-visor">${PLACEHOLDER_AUTOR}</span>`;
-    // Pré-preencher se houver aula existente
-    if (aulaExistente && aulaExistente.professor) {
-      inp.value = aulaExistente.professor;
-      requestAnimationFrame(() => { inp.dispatchEvent(new Event('input')); });
-    }
-  })();
-
-  // ── Limpar erro ao clicar no campo (horário) ─────────
-  const listaHorario = document.getElementById('lista-campos-drive');
-  if (listaHorario) listaHorario.addEventListener('click', function(e) {
-    const li = e.target.closest('li');
-    if (li) li.classList.remove('erro-envio');
-  });
-
+  const fechar = _abrirModalDrive(aulaExistente, true);
+  const novoForm = document.getElementById('form-drive');
   let envioHorarioEmAndamento = false;
 
   novoForm.addEventListener('submit', async function(e) {
@@ -6162,7 +5770,7 @@ function _abrirModalHorario(diaNum, posicao, aulaExistente) {
     const seletor = document.getElementById('seletor-disciplina');
     const autor   = (document.getElementById('entrada-autor')?.value || '').trim();
     const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-    const autorValido = NOMES_AUTORES_DRIVE.some(n => norm(n) === norm(autor));
+    const autorValido = NOMES_AUTORES_DRIVE.find(n => norm(n) === norm(autor));
     const campoAutor = document.querySelector('.campo-autor');
     if (!autorValido) { if (campoAutor) campoAutor.classList.add('erro-envio'); return; }
 
@@ -6170,8 +5778,9 @@ function _abrirModalHorario(diaNum, posicao, aulaExistente) {
     const payload = {
       dia_semana: diaNum,
       posicao,
-      area: DISCIPLINAS_DRIVE[idxArea],
-      professor: autor,
+      area: window.areaAtividade.nomes[idxArea],
+      ...window.areaAtividade.valores(document.getElementById('texto-disciplina')),
+      professor: autorValido,
       sala_id: window._salaAtual?.id,
     };
 
@@ -6190,17 +5799,7 @@ function _abrirModalHorario(diaNum, posicao, aulaExistente) {
       const res  = await fetch('/api/grade-aulas', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Erro ao salvar');
-      // Fecha o modal com animação
-      if (_modalDriveEl) {
-        const overlay = _modalDriveEl;
-        const card = overlay.querySelector('.modal-drive');
-        overlay.classList.add('saindo');
-        if (card) card.classList.add('saindo');
-        setTimeout(() => {
-          if (overlay.parentNode) overlay.remove();
-          if (_modalDriveEl === overlay) { _modalDriveEl = null; _modalDriveItemId = null; }
-        }, 260);
-      }
+      fechar();
       // Recarrega grade
       await carregarGradeAulas();
       // Atualiza carrossel no DOM sem remontá-lo — procura a coluna mostrada
@@ -6227,6 +5826,7 @@ function _abrirModalHorario(diaNum, posicao, aulaExistente) {
               const classeArea = aula ? _areaParaClasseHor(aula.area) : '';
               span.className = 'aula-span' + (classeArea ? ' ' + classeArea : '');
               span.textContent = _formatarNomeProfHorario(aula ? aula.professor : null);
+              if (aula) window.areaAtividade.rotularMaterial(span, aula);
             }
             div.appendChild(span);
           });
@@ -6478,7 +6078,7 @@ function _exibirConfirmacaoAcessarPlataforma(link, nomeLabel) {
   _abrirModalConfirmacao(_overlayAcessarPlataforma);
 }
 
-function _exibirConfirmacaoAcessarDrive(link, nomeLabel, area) {
+function _exibirConfirmacaoAcessarDrive(link, nomeLabel, area, corArea) {
   _garantirOverlayAcessarDrive();
   const _corRgbPorArea = {
     matematica: 'var(--cor-matematica)',
@@ -6491,7 +6091,10 @@ function _exibirConfirmacaoAcessarDrive(link, nomeLabel, area) {
   const corVar = _corRgbPorArea[norm] || null;
   const card = _overlayAcessarDrive.querySelector('.acessar-com-confirmacao');
   if (card) {
-    if (corVar) {
+    if (norm === 'extra') {
+      window.areaAtividade.rotularMaterial(card,{area,cor_area:corArea});
+      card.style.setProperty('--cor-area-drive', 'var(--cor-extra)');
+    } else if (corVar) {
       // Resolve o valor RGB real da variável CSS no momento da abertura
       const rgb = getComputedStyle(document.documentElement).getPropertyValue(
         corVar.replace(/^var\(--(.+)\)$/, '--$1')
@@ -6572,6 +6175,8 @@ function abrirModalCadastroTarefaSemTransicao(itemEdicao) {
   conteudoTipo.innerHTML = _htmlFormulario;
   mostrarConteudo();
   _inicializarLogicaFormulario(itemEdicao || null);
+  window.datasAtividade.instalar(itemEdicao);
+  if (falhaAtividades) carregarDadosAtividades();
   atualizarModoBotaoAcao('admin', 'bnt-proximo'); // formu ativo → modo manual
 }
 
@@ -6831,6 +6436,8 @@ function ordenarAtividadesProximas(a, b) {
   const da = converterDataBrParaDate(a.data).getTime();
   const db = converterDataBrParaDate(b.data).getTime();
   if (da !== db) return da - db;
+  const prioridade = Number(b.prioridade === 'alta') - Number(a.prioridade === 'alta');
+  if (prioridade) return prioridade;
   const pa = obterPrioridadeTipoAtividade(a.tipo);
   const pb = obterPrioridadeTipoAtividade(b.tipo);
   if (pa !== pb) return pa - pb;
@@ -6838,23 +6445,21 @@ function ordenarAtividadesProximas(a, b) {
     .localeCompare((b.descricao_titulo || '').toLowerCase());
 }
 
+function ultimoDiaAtividade(item) {
+  const fim = item.data_fim ? item.data_fim.split('-').reverse().join('/') : item.data;
+  return converterDataBrParaDate(fim).getTime();
+}
+
 function atualizarCacheAtividadesProximas(idVinculado = null) {
   const hoje = obterDataAtualSemHorario().getTime();
   proximasCasaCache = (todosDados || [])
     .filter(item => {
       if (!item || !item.data) return false;
-      const loc = normalizarTexto(item.local);
-      if (loc !== 'casa' && loc !== 'sala') return false;
-      const periodo=periodoJiesc(item);
-      const t = periodo ? (()=>{const fim=new Date(periodo.fim);return new Date(fim.getUTCFullYear(),fim.getUTCMonth(),fim.getUTCDate()).getTime();})() : converterDataBrParaDate(item.data).getTime();
+      const t = ultimoDiaAtividade(item);
       if (!Number.isFinite(t) || t < hoje) return false;
-      // O link pode apontar para uma tarefa fora do filtro local.
+      // O link pode apontar para uma tarefa fora do filtro de prioridades.
       if (idVinculado != null && String(item.id) === String(idVinculado)) return true;
-      // Provas têm autoridade maior: aparecem sempre, independente do filtro
-      if (['evento','prova'].includes(normalizarTexto(item.tipo))) return true;
-      if (!_filtroExibicao.casa && loc === 'casa') return false;
-      if (!_filtroExibicao.sala && loc === 'sala') return false;
-      return true;
+      return atividadeVisivel(item);
     })
     .sort(ordenarAtividadesProximas);
 }
@@ -7000,6 +6605,9 @@ function criarCardAtividadeProxima(item) {
     ${htmlAnexos}
   `;
 
+  window.areaAtividade.rotular(card,item);
+  window.datasAtividade.rotular(card,item,true);
+  window.tiposAtividade.rotular(card,item.tipo,!!periodoJiesc(item));
   definirTituloCard(card, item.descricao_titulo || 'sem título');
   card.querySelector('.card-titulo').addEventListener('click', function () {
     _alternarDetalhesCard(card);
@@ -7030,7 +6638,6 @@ function renderizarListaAtividadesProximas() {
   }
   lista.innerHTML = '';
   if (proximasCasaCache.length === 0) {
-    const locais = [_filtroExibicao.sala && 'sala', _filtroExibicao.casa && 'casa'].filter(Boolean).join(' e ');
     lista.innerHTML = criarEstadoVazioHTML('proximas');
     return;
   }
@@ -7040,12 +6647,8 @@ function renderizarListaAtividadesProximas() {
 
 /* ── Aba "calendário" — grade mensal e painel do dia ───── */
 
-function montarCalendario() {
-  limparConteudo();
-
-  conteudoTipo.innerHTML = `
-    <div class="container-largura-total">
-      <div class="container-painel" id="container-calendario-principal">
+function cabecalhoEGradeCalendario() {
+  return `<div class="container-painel" id="container-calendario-principal">
         <header>
           <div class="grupo-icones-navegacao">
             <span id="botao-mes-anterior">
@@ -7066,7 +6669,14 @@ function montarCalendario() {
             <li>D</li><li>S</li><li>T</li><li>Q</li><li>Q</li><li>S</li><li>S</li>
           </ul>
           <ul class="grade-dias-mes"></ul>
-        </div>
+        </div>`;
+}
+function montarCalendario() {
+  limparConteudo();
+
+  conteudoTipo.innerHTML = `
+    <div class="container-largura-total">
+      ${cabecalhoEGradeCalendario()}
         <div id="painel-info-organizacao" style="display:none;"></div>
       </div>
     </div>
@@ -7083,9 +6693,9 @@ function montarCalendario() {
 
       <div class="local">
         <div class="seletor" id="seletor-local-tarefas"></div>
-        <div class="grupo-botoes-local">
-          <button type="button" class="botao-opcao-local" id="opcao-local-sala">sala</button>
-          <button type="button" class="botao-opcao-local" id="opcao-local-casa">casa</button>
+        <div class="grupo-botoes-local" role="group" aria-label="Prioridade">
+          <button type="button" class="botao-opcao-local" id="opcao-prioridade-baixa" data-prioridade="baixa">baixa</button>
+          <button type="button" class="botao-opcao-local" id="opcao-prioridade-alta" data-prioridade="alta">alta</button>
         </div>
       </div>
 
@@ -7103,7 +6713,7 @@ function montarCalendario() {
   headerDataAba        = document.getElementById('titulo-data-selecionada');
   containerAtividades  = document.getElementById('lista-atividades-dia');
   seletorLocal         = document.getElementById('seletor-local-tarefas');
-  botoesLocal          = document.querySelectorAll('.botao-opcao-local');
+  botoesLocal          = document.querySelectorAll('#painel-tarefas-dia .botao-opcao-local');
 
   // Move painel e overlay para body — garante position:fixed sem clip do conteudo-tipo
   abaTarefas = document.getElementById('painel-tarefas-dia');
@@ -7124,8 +6734,9 @@ function montarCalendario() {
   btnFecharAba  .addEventListener('click', fecharPainelDia);
   overlayFundo  .addEventListener('click', fecharPainelDia);
 
-  document.getElementById('opcao-local-sala').addEventListener('click', () => alternarFiltroLocal('sala'));
-  document.getElementById('opcao-local-casa').addEventListener('click', () => alternarFiltroLocal('casa'));
+  for (const botao of botoesLocal) {
+    botao.addEventListener('click', () => selecionarPrioridadeDia(botao.dataset.prioridade));
+  }
 
   // Renderiza imediatamente sem dados, atualiza com eventos ao carregar
   renderizarCalendarioComEventos();
@@ -7144,7 +6755,7 @@ function montarCalendario() {
       }));
     }
     iniciarAnimacaoDiasMultiplos();
-    if (retorno && !falhaAtividades) abrirPainelDia(retorno.dia, retorno.mes, retorno.data);
+    if (retorno && !falhaAtividades) abrirPainelDia(retorno.dia, retorno.mes, retorno.data, retorno.prioridade);
     /* INÍCIO/FIM — Guia após dados carregados, inclusive em sala restaurada. */
     guiaSala.agendar();
   });
@@ -7174,11 +6785,13 @@ function calcularSequenciaDiasSemana(primeiroDia) {
   return base.slice(d).concat(base.slice(0, d));
 }
 
-function renderizarCabecalhoSemana(ordemDias) {
+function renderizarCabecalhoSemana(ordemDias){return preencherSemana(ordemDias,containerSemanas);}
+function preencherSemana(ordemDias,containerSemanas) {
   containerSemanas.innerHTML = ordemDias.map(i => `<li>${diasSemanaAbrev[i]}</li>`).join('');
 }
 
-function obterInformacoesMesAtual() {
+function obterInformacoesMesAtual(){return informacoesParaMes(mesAtual,anoAtual);}
+function informacoesParaMes(mesAtual,anoAtual) {
   return {
     primeiroDia:          new Date(anoAtual, mesAtual, 1).getDay(),
     ultimoDiaDoMes:       new Date(anoAtual, mesAtual + 1, 0).getDate(),
@@ -7193,30 +6806,12 @@ function obterClassesEAtributosDia(dia, mes, ano, _indiceAtividades) {
   const atividadesDia = _indiceAtividades
     ? (_indiceAtividades[dataFormatada] || [])
     : todosDados.filter(t => atividadeNoDia(t,dataFormatada));
-  const temCasa = _filtroExibicao.casa && atividadesDia.some(t => normalizarTexto(t.local) === 'casa');
-  const temSala = _filtroExibicao.sala && atividadesDia.some(t => normalizarTexto(t.local) === 'sala');
-  // Provas têm autoridade: marcam o dia mesmo que o local delas esteja fora do filtro
-  const temProvaForaFiltro = atividadesDia.some(t =>
-    ['evento','prova'].includes(normalizarTexto(t.tipo)) &&
-    ((!_filtroExibicao.casa && normalizarTexto(t.local) === 'casa') ||
-     (!_filtroExibicao.sala && normalizarTexto(t.local) === 'sala'))
-  );
-
-  if (temCasa || temSala || temProvaForaFiltro) {
+  const visiveis = atividadesDia.filter(atividadeVisivel);
+  if (visiveis.length) {
     classes.push('tem-tarefa');
-    const tiposAlvo = ['tarefa','projeto','teste','prova','evento'];
-    const tiposPresentes = [...new Set(
-      atividadesDia
-        .filter(a => {
-          const loc = normalizarTexto(a.local);
-          const tipoNorm = normalizarTexto(a.tipo);
-          if (!tiposAlvo.includes(tipoNorm)) return false;
-          // Prova aparece sempre, outros tipos respeitam o filtro
-          if (['evento','prova'].includes(tipoNorm)) return true;
-          return (_filtroExibicao.casa && loc === 'casa') || (_filtroExibicao.sala && loc === 'sala');
-        })
-        .map(a => normalizarTexto(a.tipo))
-    )];
+    const tiposPresentes = [...new Set(visiveis
+      .map(a => normalizarTexto(a.tipo))
+      .filter(window.tiposAtividade.valido))];
     if (tiposPresentes.length > 0) {
       classes.push(`dia-${tiposPresentes[0]}`);
       if (tiposPresentes.length > 1) {
@@ -7231,7 +6826,8 @@ function obterClassesEAtributosDia(dia, mes, ano, _indiceAtividades) {
   return { classes, atributosExtras, dataFormatada };
 }
 
-function gerarMarcacaoCompletaCalendario(ordemDias, infoMes) {
+function gerarMarcacaoCompletaCalendario(ordemDias,infoMes){return marcarDiasDoMes(ordemDias,infoMes,mesAtual,anoAtual,todosDados);}
+function marcarDiasDoMes(ordemDias, infoMes, mesAtual, anoAtual, todosDados) {
   const calendario = [];
   const { primeiroDia, ultimoDiaDoMes, ultimoDiaMesAnterior } = infoMes;
   const posicaoDia1 = ordemDias.indexOf(primeiroDia);
@@ -7279,7 +6875,8 @@ function gerarMarcacaoCompletaCalendario(ordemDias, infoMes) {
   return calendario;
 }
 
-function renderizarCalendario(calendario) {
+function renderizarCalendario(calendario){return preencherGrade(calendario,containerDias);}
+function preencherGrade(calendario,containerDias,preparar) {
   const frag = document.createDocumentFragment();
   calendario.forEach((celula) => {
     const li = document.createElement('li');
@@ -7287,7 +6884,7 @@ function renderizarCalendario(calendario) {
     li.textContent = celula.dia;
     li.dataset.dataCompleta = celula.dataCompleta;
     habilitarBotao(li, celula.dataCompleta + (li.classList.contains('tem-tarefa') ? ', com atividades' : ''));
-    li.addEventListener('keydown', e => {
+    if(!preparar)li.addEventListener('keydown', e => {
       const passo = {ArrowLeft:-1, ArrowRight:1, ArrowUp:-7, ArrowDown:7}[e.key];
       if (!passo) return;
       e.preventDefault();
@@ -7297,7 +6894,7 @@ function renderizarCalendario(calendario) {
     if (celula.attrs) {
       for (const key in celula.attrs) li.setAttribute(key, celula.attrs[key]);
     }
-    li.addEventListener('click', (e) => {
+    if(preparar)preparar(li,celula);else li.addEventListener('click', (e) => {
       if (_interceptarCliqueCalendarioEditor(e)) return;
       let mes = mesAtual;
       if (celula.tipo === 'anterior') mes = mesAtual === 0  ? 11 : mesAtual - 1;
@@ -7306,8 +6903,7 @@ function renderizarCalendario(calendario) {
     });
     frag.appendChild(li);
   });
-  containerDias.innerHTML = '';
-  containerDias.appendChild(frag);
+  window.datasAtividade.trocarDias(containerDias,frag);
 }
 
 function renderizarCalendarioComEventos() {
@@ -7315,7 +6911,7 @@ function renderizarCalendarioComEventos() {
   const dadosOriginais=todosDados, filtroOriginal={..._filtroExibicao};
   try {
     todosDados=todosDados.filter(item=>normalizarTexto(item.tipo)===filtroTipoManualTemporario);
-    Object.assign(_filtroExibicao,{sala:true,casa:true});
+    Object.assign(_filtroExibicao,{baixa:true,alta:true});
     renderizarCalendarioSemFiltroManual();
   } finally { todosDados=dadosOriginais;Object.assign(_filtroExibicao,filtroOriginal); }
 }
@@ -7346,31 +6942,21 @@ function atividadesDaData(dataStr) {
   return todosDados.filter(item => atividadeNoDia(item, dataStr));
 }
 
-function _escolherLocalInicial(itensDia) {
-  const eventoLocal=itensDia.find(item=>normalizarTexto(item.tipo)==='evento');
-  if(eventoLocal)return normalizarTexto(eventoLocal.local);
-  const temProvaSala = itensDia.some(item => ['evento','prova'].includes(normalizarTexto(item.tipo)) && normalizarTexto(item.local) === 'sala');
-  const temProvaCasa = itensDia.some(item => ['evento','prova'].includes(normalizarTexto(item.tipo)) && normalizarTexto(item.local) === 'casa');
-  // Prioridade 1: local com prova (sala antes de casa se ambos tiverem)
-  if (temProvaSala && !temProvaCasa) return 'sala';
-  if (temProvaCasa && !temProvaSala) return 'casa';
-  // Ambos com prova ou nenhum: vai para o local com mais atividades
-  const qtdSala = itensDia.filter(item => normalizarTexto(item.local) === 'sala').length;
-  const qtdCasa = itensDia.filter(item => normalizarTexto(item.local) === 'casa').length;
-  if (qtdSala > qtdCasa) return 'sala';
-  if (qtdCasa > qtdSala) return 'casa';
-  // Empate: mantém o ultimo local selecionado
-  return opcaoSelecionadaLocal;
+function prioridadeInicialDia(itensDia) {
+  if (!_filtroExibicao.alta) return 'baixa';
+  if (!_filtroExibicao.baixa) return 'alta';
+  if (!itensDia.length) return prioridadeSelecionadaDia;
+  return itensDia.some(item => item.prioridade === 'alta') ? 'alta' : 'baixa';
 }
 
-function abrirPainelDia(dia, mes, dataStr) {
+function abrirPainelDia(dia, mes, dataStr, prioridade) {
   dataSelecionadaStr = dataStr;
   headerDataAba.textContent = `${dia} de ${nomesMeses[mes]}`;
   abaTarefas.inert = false;
   abaTarefas.classList.remove('oculto');
   overlayFundo.classList.add('visivel');
   const itensDia = atividadesDaData(dataStr);
-  alternarFiltroLocal(_escolherLocalInicial(itensDia), false);
+  selecionarPrioridadeDia(prioridade || prioridadeInicialDia(itensDia), false);
   renderizarListaAtividadesDia(itensDia);
   if (document.activeElement?.closest('.grade-dias-mes')) btnFecharAba.focus({preventScroll:true});
 }
@@ -7385,17 +6971,20 @@ function fecharPainelDia() {
   document.querySelectorAll('.card-atividade.aberto').forEach(c => c.classList.remove('aberto'));
 }
 
-function alternarFiltroLocal(opcao, render = true) {
-  opcaoSelecionadaLocal = opcao;
-  seletorLocal.classList.toggle('marcador-local-casa', opcao === 'casa');
-  botoesLocal.forEach(btn => btn.classList.toggle('ativo', btn.textContent.toLowerCase() === opcao));
+function selecionarPrioridadeDia(prioridade, render = true) {
+  prioridadeSelecionadaDia = prioridade;
+  seletorLocal.classList.toggle('marcador-local-casa', prioridade === 'alta');
+  for (const botao of botoesLocal) {
+    const ativa = botao.dataset.prioridade === prioridade;
+    botao.classList.toggle('ativo', ativa);
+    botao.setAttribute('aria-pressed', String(ativa));
+  }
   if (render) renderizarListaAtividadesDia();
 }
 
 function renderizarListaAtividadesDia(itensDia = atividadesDaData(dataSelecionadaStr)) {
   containerAtividades.innerHTML = '';
-  const local = normalizarTexto(opcaoSelecionadaLocal);
-  const itens = itensDia.filter(item => normalizarTexto(item.local) === local);
+  const itens = itensDia.filter(item => item.prioridade === prioridadeSelecionadaDia);
   if (itens.length === 0) {
     containerAtividades.innerHTML = criarEstadoVazioHTML(falhaAtividades ? 'erro' : 'atividades');
     return;
@@ -7442,6 +7031,9 @@ function criarCardAtividadeDia(item) {
     ${htmlAnexos}
   `;
 
+  window.areaAtividade.rotular(card,item);
+  window.datasAtividade.rotular(card,item);
+  window.tiposAtividade.rotular(card,item.tipo);
   definirTituloCard(card, item.descricao_titulo || 'Sem título');
   // Interceptação do editor (modos editar / apagar) — tem prioridade sobre tudo
   card.addEventListener('click', (e) => {
@@ -7807,7 +7399,7 @@ const guiaSala = (() => {
     const amanha = new Date();
     amanha.setHours(12,0,0,0);
     amanha.setDate(amanha.getDate()+1);
-    estado.calendarioOriginal = {mes:mesAtual,ano:anoAtual,casa:_filtroExibicao.casa};
+    estado.calendarioOriginal = {mes:mesAtual,ano:anoAtual,alta:_filtroExibicao.alta};
     const professores = [...new Set(todosDados.map(item => item.professor).filter(Boolean))];
     estado.sorteiosGuia=Object.fromEntries(Object.entries({
       professor:professores.length ? professores : ['Marina Costa','Rafael Lima','Clara Alves','João Silva','Beatriz Rocha'],
@@ -7821,7 +7413,7 @@ const guiaSala = (() => {
       professor:sortearCampoGuia(estado,'professor'),
       tipo:sortearCampoGuia(estado,'tipo'),
       area:sortearCampoGuia(estado,'area'),
-      local:'casa',data:`${String(amanha.getDate()).padStart(2,'0')}/${String(amanha.getMonth()+1).padStart(2,'0')}/${amanha.getFullYear()}`,
+      prioridade:'alta',data:`${String(amanha.getDate()).padStart(2,'0')}/${String(amanha.getMonth()+1).padStart(2,'0')}/${amanha.getFullYear()}`,
       descricao_titulo:'Atividade Exemplo',
       descricao_detalhes:'Leitura das páginas 123 a 132, capítulo 12, livro 15. Sem necessidade de entrega.',
       anexo:true,arquivos:[`guia/exemplo.${formato}`]
@@ -7829,7 +7421,7 @@ const guiaSala = (() => {
     atualizarAnexoGuia(estado,formato);
     complementarDados();
     mesAtual = amanha.getMonth(); anoAtual = amanha.getFullYear();
-    _filtroExibicao.casa = true;
+    _filtroExibicao.alta = true;
     renderizarCalendarioComEventos();
     atualizarCacheAtividadesProximas();
   }
@@ -7945,8 +7537,8 @@ const guiaSala = (() => {
     abrirPainelDia(d, m - 1, dia.dataset.dataCompleta);
     acompanharAlvos(estado, [buscar('#painel-tarefas-dia')]);
     const anexo = todosDados.find(item => item.data === estado.diaDemonstrado && item.anexo && item.arquivos?.length);
-    if (estado.atividadeGuia) alternarFiltroLocal('casa');
-    else if (anexo) alternarFiltroLocal(normalizarTexto(anexo.local));
+    if (estado.atividadeGuia) selecionarPrioridadeDia('alta');
+    else if (anexo) selecionarPrioridadeDia(anexo.prioridade);
     return atual === estado ? buscar('#painel-tarefas-dia') : null;
   }
 
@@ -8014,7 +7606,7 @@ const guiaSala = (() => {
       texto: () => '<p>Os dias coloridos têm atividades. Selecione um deles para ver os detalhes no painel do dia.</p>' },
     { aba: 'btn-calendario', titulo: 'As cores das atividades', alvos: ['#container-calendario-principal'],
       texto: () => '<div class="guia-cores-manual"></div>' },
-    { aba: 'btn-calendario', titulo: 'Na sala ou em casa', preparar: async estado => {
+    { aba: 'btn-calendario', titulo: 'Prioridade baixa ou alta', preparar: async estado => {
         const card = estado.cardDetalhesGuia;
         if (card?.isConnected) {
           const detalhes = card.querySelector('.card-detalhes');
@@ -8036,7 +7628,7 @@ const guiaSala = (() => {
         }
         return painel;
       },
-      texto: () => '<p>Abrimos um dia com atividades para você conhecer o painel.</p>' },
+      texto: () => '<p>Alterne entre baixa e alta para consultar as atividades de cada prioridade neste dia.</p>' },
     { aba: 'btn-calendario', titulo: 'Detalhes e anexos', preparar: async estado => {
         const painel = await prepararDia(estado);
         if (atual !== estado) return null;
@@ -8073,7 +7665,7 @@ const guiaSala = (() => {
     { aba: 'btn-material', titulo: 'Plataformas de acesso', preparar: estado => prepararMaterial('material-plataformas', estado),
       texto: () => '<p>Aqui estão acessos como o <strong>Portal SESI Educação</strong> e o <strong>Portal do Estudante</strong>.</p><p>Ao selecionar uma plataforma, uma confirmação aparece antes de abrir o site.</p>' },
     { aba: 'btn-config', titulo: 'Escolha o que aparece', alvos: ['.tema-container-exibicao'], botao: '#indicator',
-      texto: () => '<p>Sala e casa controlam o calendário. Você pode manter as duas opções ou apenas uma. Atividades de alto valor continuam aparecendo, mesmo com seu local desativado.</p>' },
+      texto: () => '<p>Escolha quais prioridades aparecem no calendário e em Atividades próximas. Você pode manter uma ou as duas ativas.</p>' },
     { aba: 'btn-config', titulo: 'Do seu jeito', alvos: ['.tema-container-aparencia'],
       texto: () => '<p>Os controles superiores mudam o estilo visual da interface.</p><p>Na paleta, escolha a cor principal do Quadro Digital. Suas preferências são mantidas durante o seu uso. Tente alterar agora!</p>' },
     { aba: 'btn-config', titulo: 'Receba lembretes', preparar: prepararNotificacoes, manualNotificacoes: true,
@@ -8851,7 +8443,7 @@ const guiaSala = (() => {
   function iniciar(chave) {
     const estado = { chave, podePular: pessoaConcluiuGuia, indice: -1, historico: [], fontes: [], molduras: [], preparando: false, frame: 0,
       abaOriginal: buscar('.nav-btn.active')?.id || 'btn-calendario', focoOriginal: document.activeElement,
-      scrollX, scrollY, localOriginal: opcaoSelecionadaLocal, dataOriginal: dataSelecionadaStr,
+      scrollX, scrollY, prioridadeOriginal: prioridadeSelecionadaDia, dataOriginal: dataSelecionadaStr,
       diaOriginalAberto: Boolean(buscar('#painel-tarefas-dia:not(.oculto)')), aviso: '' };
     const dialogo = document.createElement('div');
     dialogo.id = 'guia-sala';
@@ -8994,7 +8586,7 @@ const guiaSala = (() => {
     if (estado.chave === chaveSala() && estado.calendarioOriginal) {
       mesAtual = estado.calendarioOriginal.mes;
       anoAtual = estado.calendarioOriginal.ano;
-      _filtroExibicao.casa = estado.calendarioOriginal.casa;
+      _filtroExibicao.alta = estado.calendarioOriginal.alta;
       atualizarCacheAtividadesProximas();
       renderizarCalendarioComEventos();
     }
@@ -9018,12 +8610,12 @@ const guiaSala = (() => {
     if (restaurar && estado.chave === chaveSala()) {
       fecharDemonstracao();
       trocarAba(estado.abaOriginal);
-      opcaoSelecionadaLocal = estado.localOriginal;
+      prioridadeSelecionadaDia = estado.prioridadeOriginal;
       dataSelecionadaStr = estado.dataOriginal;
       if (estado.diaOriginalAberto && estado.abaOriginal === 'btn-calendario' && estado.dataOriginal) {
         const [dia, mes] = estado.dataOriginal.split('/').map(Number);
         abrirPainelDia(dia, mes - 1, estado.dataOriginal);
-        alternarFiltroLocal(estado.localOriginal);
+        selecionarPrioridadeDia(estado.prioridadeOriginal);
       }
       window.scrollTo({ left: estado.scrollX, top: estado.scrollY, behavior: 'instant' });
       const foco = estado.focoOriginal?.isConnected && visivel(estado.focoOriginal)
@@ -9146,12 +8738,12 @@ const trocasPalavrasEditor=new WeakMap();
 function trocarPalavraEditor(el,texto,indice) {
  const anterior=trocasPalavrasEditor.get(el);anterior?.animacao?.cancel();
  const estado={indice};trocasPalavrasEditor.set(el,estado);
- if(!anterior||anterior.indice===indice||matchMedia('(prefers-reduced-motion: reduce)').matches){el.textContent=texto;return;}
+ if(!anterior||anterior.indice===indice||matchMedia('(prefers-reduced-motion: reduce)').matches){el.value=texto;return;}
  const sentido=indice>anterior.indice?1:-1;
  estado.animacao=el.animate([{opacity:1,translate:'0px'},{opacity:0,translate:sentido*12+'px'}],{duration:110,easing:'ease-in',fill:'forwards'});
  estado.animacao.finished.then(()=>{
  if(trocasPalavrasEditor.get(el)!==estado)return;
- el.textContent=texto;estado.animacao.cancel();
+ el.value=texto;estado.animacao.cancel();
  estado.animacao=el.animate([{opacity:0,translate:-sentido*12+'px'},{opacity:1,translate:'0px'}],{duration:170,easing:'ease-out'});
  }).catch(()=>{});
 }
@@ -9241,21 +8833,25 @@ let animacoesTrocaMes=[];
 function navegarEntreMeses(dir) {
  const painel=document.querySelector('#container-calendario-principal');
  if(!painel){navegarEntreMesesSemAnimacao(dir);return;}
+ animarCalendario(painel,dir,()=>navegarEntreMesesSemAnimacao(dir),animacoesTrocaMes);
+}
+function animarCalendario(painel,dir,redesenhar,animacoesTrocaMes){
  const semanaAnterior=[...painel.querySelectorAll('.lista-cabecalho-semana li')].map(el=>el.textContent);
- const primeiroDiaAnterior=new Date(anoAtual,mesAtual,1).getDay();
+
  const antigos=[...painel.querySelectorAll('.grade-dias-mes li')].map(el=>{
   const numero=el.querySelector('.numero-mes-transicao'),c=getComputedStyle(el),texto=numero?getComputedStyle(numero):c;
   const recorteTexto=texto.backgroundClip==='text'||texto.webkitBackgroundClip==='text';
   // Nos dias inativos, o background pinta a letra, não a superfície do dia.
   return {numero:numero?.textContent||el.textContent,backgroundColor:el.classList.contains('inativo')?'rgba(0, 0, 0, 0)':c.backgroundColor,color:recorteTexto?texto.backgroundColor:texto.color,boxShadow:c.boxShadow};
  });
- animacoesTrocaMes.forEach(a=>a.cancel());animacoesTrocaMes=[];
- navegarEntreMesesSemAnimacao(dir);
+ animacoesTrocaMes.forEach(a=>a.cancel());animacoesTrocaMes.length=0;
+ redesenhar();
  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const mudouSemana=[...painel.querySelectorAll(".lista-cabecalho-semana li")].some((li,i)=>li.textContent!==semanaAnterior[i]);
  const nome=painel.querySelector('.texto-mes-atual');
  animacoesTrocaMes.push(nome.animate([{opacity:0,translate:(dir*10)+'px'},{opacity:1,translate:'0px'}],{duration:220,easing:'ease-out'}));
  painel.querySelectorAll('.lista-cabecalho-semana li').forEach((el,i)=>{
-  if(new Date(anoAtual,mesAtual,1).getDay()===primeiroDiaAnterior)return;
+  if(!mudouSemana)return;
   animacoesTrocaMes.push(el.animate([{opacity:0,translate:(dir*6)+'px'},{opacity:1,translate:'0px'}],{duration:220,easing:'ease-out'}));
  });
  painel.querySelectorAll('.grade-dias-mes li').forEach((el,i)=>{

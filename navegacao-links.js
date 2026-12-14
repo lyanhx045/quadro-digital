@@ -16,14 +16,14 @@
   let base=Object.keys(abas).find(k=>abas[k]===aba)||'calendario';
   if(aba==='btn-material')base=Object.keys(materiais).find(k=>document.getElementById(materiais[k])?.classList.contains('material-aberto'))||'material';
   let caminho=aba==='btn-material'&&base!=='material'?'material-'+base:base,dia='';
-  if(base==='calendario'&&visivel(document.querySelector('#painel-tarefas-dia'))){caminho+='-'+opcaoSelecionadaLocal;dia=dataSelecionadaStr;}
+  if(base==='calendario'&&visivel(document.querySelector('#painel-tarefas-dia'))){caminho+='-'+prioridadeSelecionadaDia;dia=dataSelecionadaStr;}
   const seletor=base==='calendario'?'#lista-atividades-dia':base==='atividades-proximas'?'#lista-atividades-proximas':null;
   const abertos=seletor?[...document.querySelectorAll(seletor+' .card-atividade.aberto')]:[];
   const card=abertos.sort((a,b)=>(ordemAbertura.get(b)||0)-(ordemAbertura.get(a)||0))[0];
   if(card){
    const item=todosDados.find(a=>String(a.id)===card.dataset.itemId);
    if(item){
-    caminho=base+'-'+normalizarTexto(item.local)+'-'+item.id;
+    caminho=base+'-'+item.prioridade+'-'+item.id;
     if(!periodoJiesc(item))dia='';
    }
   }
@@ -65,7 +65,7 @@
    if(materiais[base]){await esperar(()=>document.getElementById(materiais[base]));const material=document.getElementById(materiais[base]);if(material&&!material.classList.contains('material-aberto'))material.querySelector('.parte-fixa-material')?.click();}
    const manual=caminho.endsWith('-funcao-de-uso');let sufixo=caminho.slice(base.length).replace(/^-/, '').replace(/-?funcao-de-uso$/,'');
    if(base==='calendario'||base==='atividades-proximas'){
-    const m=sufixo.match(/^(casa|sala)(?:-(.+))?$/);
+    const m=sufixo.match(/^(baixa|alta|casa|sala)(?:-(.+))?$/);
     if(m){
      await (base==='calendario'?carregamentoCalendario:carregamentoProximas);
      if(pendente||!btn.classList.contains('active')||falhaAtividades)return;
@@ -79,8 +79,7 @@
       mesAtual=mes-1;
       anoAtual=ano;
       renderizarCalendarioComEventos();
-      abrirPainelDia(d,mes-1,data);
-      alternarFiltroLocal(m[1]);
+      abrirPainelDia(d,mes-1,data,item?.prioridade || prioridadeDoLink(m[1]));
      }else if(item&&!proximasCasaCache?.includes(item)){
       atualizarCacheAtividadesProximas(item.id);
       renderizarListaAtividadesProximas();
@@ -91,8 +90,12 @@
       card?.scrollIntoView({block:'nearest'});
      }
     }
-   }else if(base==='drives'&&sufixo){await carregarDrives();const item=_drives.find(d=>String(d.id)===sufixo);if(item)_exibirConfirmacaoAcessarDrive(item.link,'Prof. '+item.professor,item.area);}
+   }else if(base==='drives'&&sufixo){await carregarDrives();const item=_drives.find(d=>String(d.id)===sufixo);if(item)_exibirConfirmacaoAcessarDrive(item.link,'Prof. '+item.professor+' ('+(item.nome_area||item.area)+')',item.area,item.cor_area);}
    else if(base==='plataformas'&&sufixo){const portais={'portal-1':['https://www.sesieducacao.com.br/publico/index.php','Portal SESI Educação'],'portal-2':['https://sesigoias.com.br/portal-aluno/','Portal do Estudante']};if(portais[sufixo])_exibirConfirmacaoAcessarPlataforma(...portais[sufixo]);}
+   if(manual && base==='calendario') {
+     await carregamentoCalendario;
+     if(pendente || !btn.classList.contains('active')) return;
+   }
    if(manual)abrirModalManual(btn.id);
   }finally{restaurando=false;if(pendente)restaurar();}
  }

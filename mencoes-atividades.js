@@ -12,8 +12,8 @@
    for(const sentido of [-1,1]){const botao=document.createElement('button');botao.type='button';botao.className='seta-data '+(sentido<0?'data-anterior':'data-proxima');botao.setAttribute('aria-label',sentido<0?'Dia anterior':'Próximo dia');
     const icone=document.querySelector('#icone-seta-tipo')?.cloneNode(true);if(icone){icone.removeAttribute('id');botao.append(icone);}
     botao.onclick=()=>{const hoje=new Date();const d=Number(dia.value)||hoje.getDate(),m=Number(mes.value)||(typeof mesAtual!=='undefined'?mesAtual+1:hoje.getMonth()+1),a=Number(ano.value)||(typeof anoAtual!=='undefined'?anoAtual:hoje.getFullYear());let data=new Date(a,m-1,d,12);const invalida=data.getFullYear()!==a||data.getMonth()!==m-1||data.getDate()!==d||(dia.value.trim()!==''&&Number(dia.value)<1)||(mes.value.trim()!==''&&Number(mes.value)<1)||(ano.value.trim()!==''&&Number(ano.value)<1);const anteriores=[dia.value,mes.value,ano.value];if(invalida)data=new Date(hoje.getFullYear(),hoje.getMonth(),hoje.getDate(),12);else data.setDate(data.getDate()+sentido);
-    if(container.closest('form')?.dataset.modoEdicao!=='1' && data.getFullYear()!==hoje.getFullYear()){
-     window._formState?.avisar('limite do calendário','Para adicionar uma atividade, use o ano de '+hoje.getFullYear()+'.');
+    if(!window.datasAtividade.anoPermitido(data.getFullYear())){
+     window._formState?.avisar('limite do calendário',data.getFullYear()>9999?'Use um ano com quatro dígitos.':window.datasAtividade.avisoAno);
      return;
     }
     dia.value=String(data.getDate()).padStart(2,'0');mes.value=String(data.getMonth()+1).padStart(2,'0');ano.value=String(data.getFullYear());for(const [indice,campo] of [dia,mes,ano].entries()){if(campo.value!==anteriores[indice]){campo.getAnimations().forEach(animacao=>animacao.cancel());const slot=campo.parentElement;slot.querySelectorAll('.numero-data-anterior').forEach(el=>el.remove());const copia=campo.cloneNode();copia.removeAttribute('id');copia.removeAttribute('name');copia.className='numero-data-anterior';copia.value=anteriores[indice];copia.readOnly=true;copia.tabIndex=-1;copia.setAttribute('aria-hidden','true');slot.append(copia);const deslocamento=-sentido*12;const saida=copia.animate([{opacity:1,translate:'0px'},{opacity:0,translate:deslocamento+'px'}],{duration:120,easing:'ease-in',fill:'both'});saida.finished.then(()=>copia.remove()).catch(()=>copia.remove());campo.animate([{opacity:0,translate:(-deslocamento)+'px'},{opacity:1,translate:'0px'}],{delay:120,duration:220,easing:'ease-out',fill:'backwards'});}campo.dispatchEvent(new Event('input',{bubbles:true}));campo.dispatchEvent(new Event('change',{bubbles:true}));}botao.focus();};
@@ -55,7 +55,7 @@
  };
  document.addEventListener('click',e=>{
   const botao=e.target.closest('.mencao-acesso');if(!botao)return;e.preventDefault();e.stopPropagation();
-  if(botao.dataset.mencaoTipo==='drive'){const drive=drives().find(d=>String(d.id)===botao.dataset.mencaoId);if(drive)_exibirConfirmacaoAcessarDrive(drive.link,`Prof. ${drive.professor} (${drive.area})`,drive.area);else botao.title='Este drive não está mais disponível';}
+  if(botao.dataset.mencaoTipo==='drive'){const drive=drives().find(d=>String(d.id)===botao.dataset.mencaoId);if(drive)_exibirConfirmacaoAcessarDrive(drive.link,`Prof. ${drive.professor} (${drive.nome_area||drive.area})`,drive.area,drive.cor_area);else botao.title='Este drive não está mais disponível';}
   else {const portal=portais.find(p=>p.id===botao.dataset.mencaoId);if(portal)_exibirConfirmacaoAcessarPlataforma(portal.url,portal.nome);}
  },true);
  const menu=document.createElement('div');menu.className='menu-mencoes ativo';menu.hidden=true;menu.setAttribute('role','listbox');menu.setAttribute('aria-label','Mencionar acesso');document.body.append(menu);

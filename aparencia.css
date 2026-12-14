@@ -1,0 +1,227 @@
+/* A última posição tem o mesmo tamanho das onze cores fixas. */
+.painel-cor #cfg-esfera-6.cor-mais {
+  display: grid;
+  place-items: center;
+  background: rgba(var(--cor-letra-apagada),.085);
+  box-shadow: inset 2px 2px 5px rgba(var(--cor-inset-escuro),.11),
+              inset -2px -2px 5px rgba(var(--cor-inset-claro),.15);
+}
+#cfg-esfera-6.cor-mais svg {
+  width: 65%;
+  height: 65%;
+  stroke: rgb(var(--cor-principal-claro));
+  stroke-width: 2.8;
+  filter: drop-shadow(0 0 2px rgba(var(--cor-principal-claro),.22));
+  pointer-events: none;
+}
+.painel-cor #cfg-esfera-6.cor-mais.cor-definida {
+  --esfera-claro: var(--tom-personalizado-claro);
+  --esfera-escuro: var(--tom-personalizado-escuro);
+  background: linear-gradient(135deg,rgb(var(--esfera-claro)) 25%,rgb(var(--esfera-escuro)) 75%);
+  box-shadow: 0 0 6px rgba(var(--esfera-claro),.35), 0 0 14px rgba(var(--esfera-claro),.15);
+}
+#cfg-esfera-6.cor-definida svg { stroke: var(--mais-personalizado); filter: none; }
+@media (hover:hover) {
+  #cfg-esfera-6.cor-mais:hover svg { transform: scale(1.1); }
+}
+#cfg-esfera-6.cor-mais:active svg { transform: scale(.88); }
+
+:is(#cor-modal,#area-modal,#tipo-modal) {
+  --dt-recuo-acao: 0px;
+  --dt-largura-acao: 49cqi;
+  --diametro-cor: calc(2 * var(--valor-vh));
+  --recuo-mapa: calc(var(--diametro-cor) / 2 + 4px);
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-mapa {
+  height: min(57cqi,32dvh);
+  border-radius: 20px;
+  background: linear-gradient(to right,var(--base-cinza) var(--recuo-mapa),var(--base-cor) calc(100% - var(--recuo-mapa)));
+  cursor: crosshair;
+  touch-action: none;
+  transition: none;
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-mapa::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--topo-cor);
+  mask-image: linear-gradient(to bottom, #000 var(--recuo-mapa), transparent calc(100% - var(--recuo-mapa)));
+  pointer-events: none;
+}
+/* O degradê continua por baixo da borda. Só a parte interna recebe o relevo da trilha. */
+#cor-mapa-trilha {
+  left: 3.75px;
+  width: calc(100% - 7.5px);
+  height: calc(100% - 7.5px);
+  background: transparent;
+  outline-color: transparent;
+  pointer-events: none;
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-limites {
+  position: absolute;
+  inset: var(--recuo-mapa);
+  pointer-events: none;
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-bola,
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-mapa::before,
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-amostra::before {
+  transition: none;
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-mapa .cor-bola {
+  left: var(--sat);
+  top: var(--brilho);
+  transform: translate(-50%, -50%);
+  height: var(--diametro-cor);
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-trilho {
+  width: auto;
+  margin: 20px 4px 8px;
+}
+/* Mesma trilha e borda do seletor de Área. A faixa fica alinhada ao centro da bolinha. */
+#cor-matiz-trilha { outline-color: transparent; }
+#cor-matiz-trilha, #cor-matiz-trilha::after {
+  --recuo-cor: calc(var(--diametro-cor) / 2 + var(--borda-cor, 0px));
+  background: linear-gradient(to right,#f00 var(--recuo-cor),#ff0,#0f0,#0ff,#00f,#f0f,#f00 calc(100% - var(--recuo-cor)));
+}
+#cor-matiz-trilha::after { --borda-cor: 3.75px; }
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-trilho .cor-bola {
+  left: calc((100% - var(--diametro-cor)) * var(--posicao-cor));
+}
+:is(#cor-modal,#area-modal,#tipo-modal) #cor-matiz {
+  position: absolute;
+  inset: -11px 0;
+  height: calc(100% + 22px);
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  cursor: pointer;
+  appearance: none;
+}
+#cor-matiz::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--diametro-cor);
+  height: var(--diametro-cor);
+  border: 0;
+  background: transparent;
+}
+#cor-matiz::-moz-range-thumb {
+  width: var(--diametro-cor);
+  height: var(--diametro-cor);
+  border: 0;
+  background: transparent;
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .dt-rodape {
+  --dt-largura-acao: 100%;
+  --lado: var(--dt-altura-acao);
+  grid-template-columns: minmax(0,1fr) var(--lado);
+  grid-template-rows: repeat(2, var(--dt-altura-acao));
+  gap: var(--dt-espaco);
+  height: auto;
+  transition: grid-template-columns .28s cubic-bezier(.35,0,.2,1);
+}
+#cor-modal .dt-rodape:has(.cor-alvo[aria-expanded="true"]) {
+  grid-template-columns: minmax(0,1fr) calc((100% - var(--dt-espaco)) / 2);
+}
+/* Um campo aberto e três amostras. As colunas mantêm a ordem durante a troca. */
+#area-modal .dt-rodape {
+  --intervalo: min(10px,3cqi);
+  --aberto: calc(100% - 3 * (var(--lado) + var(--intervalo)));
+  column-gap: var(--intervalo);
+  grid-template-columns: var(--aberto) var(--lado) var(--lado) var(--lado);
+}
+#area-modal .dt-rodape:has(.cor-amostra:nth-child(2) [aria-expanded="true"]) {
+  grid-template-columns: var(--lado) var(--aberto) var(--lado) var(--lado);
+}
+#area-modal .dt-rodape:has(.cor-amostra:nth-child(3) [aria-expanded="true"]) {
+  grid-template-columns: var(--lado) var(--lado) var(--aberto) var(--lado);
+}
+#area-modal .dt-rodape:has(.cor-amostra:nth-child(4) [aria-expanded="true"]) {
+  grid-template-columns: var(--lado) var(--lado) var(--lado) var(--aberto);
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .dt-aplicar { grid-column: 1 / -1; }
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-amostra {
+  --diametro-amostra: calc(var(--lado) * .575);
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: 24px;
+  background: rgba(var(--cor-letra-apagada),.085);
+  box-shadow: var(--dt-interno);
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-amostra::before {
+  content: '';
+  position: absolute;
+  left: calc((var(--lado) - var(--diametro-amostra)) / 2);
+  width: var(--diametro-amostra);
+  height: var(--diametro-amostra);
+  border-radius: 50%;
+  background: var(--cor-escolhida);
+  box-shadow: inset 0 0 1px #0003, 0 1px 4px rgba(var(--cor-sombra-apagada),.2);
+  pointer-events: none;
+}
+#area-modal .cor-vazia::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px rgba(var(--cor-letra-apagada),.48);
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-alvo {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--lado);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  z-index: 1;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-alvo .icone-fechar {
+  width: calc(var(--diametro-amostra) * .65);
+  height: calc(var(--diametro-amostra) * .65);
+  stroke: rgb(var(--cor-branco-claro));
+  filter: drop-shadow(0 0 3px rgba(var(--cor-branco-claro), .75));
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(.6);
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-alvo[data-desativar] .icone-fechar {
+  opacity: 1;
+  transform: scale(1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(#cor-modal,#area-modal,#tipo-modal) .cor-alvo .icone-fechar { transition: opacity .14s, transform .18s; }
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-amostra input {
+  height: var(--dt-altura-acao);
+  text-transform: uppercase;
+  padding: 0 6px 0 32px;
+  font-size: min(14px,4.75cqi);
+  min-width: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: opacity .16s .12s, outline-color .2s;
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-amostra input:disabled {
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity .08s, visibility 0s .08s;
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-amostra:has(input:disabled[aria-invalid]) {
+  outline: 2px solid rgb(var(--cor-prova));
+  outline-offset: -2px;
+}
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-amostra input::placeholder { text-transform: none; font-size: min(13px,4.1cqi); }
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-alvo[aria-pressed="true"] + input:not(:focus):not([aria-invalid]) { outline-color: color-mix(in srgb, var(--cor-escolhida) 75%, transparent); }
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-amostra input[aria-invalid] { outline-color: rgb(var(--cor-prova)); }
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-mapa:focus-visible { outline: 2px solid var(--dt-cor); outline-offset: 3px; }
+:is(#cor-modal,#area-modal,#tipo-modal) .cor-trilho:has(:focus-visible) #cor-matiz-trilha { outline: 2px solid var(--dt-cor); outline-offset: 6.75px; }
+:root:has(#cfg-esfera-6.cor-definida.tom-atual) :is(#cor-modal,#area-modal,#tipo-modal) .dt-aplicar:enabled {
+  color: var(--mais-personalizado);
+  text-shadow: none;
+}

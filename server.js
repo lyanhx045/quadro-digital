@@ -170,8 +170,145 @@ function restringirQueryASala(query, req) {
   return query.eq('sala_id', salaUsuario);
 }
 
-// Matérias do seletor do formulário
-const MATERIAS = ['MATEMÁTICA', 'ITINERÁRIO', 'LINGUAGENS', 'HUMANAS', 'NATUREZA', 'INTEGRADO'];
+// Apenas a versão antiga do formulário envia a posição do seletor.
+const AREAS_ANTIGAS = ['MATEMÁTICA', 'ITINERÁRIO', 'LINGUAGENS', 'HUMANAS', 'NATUREZA', 'INTEGRADO'];
+const TIPOS_GERAIS = new Set(['Tarefa', 'Projeto', 'Teste', 'Prova', 'Evento']);
+const TIPO_TURMA = /^tp-[0-9a-f]{16}$/;
+const COR_HEX = /^#[0-9a-f]{6}$/i;
+const CAMPOS_AVISO = 'id, area, nome_area, tipo, tipos_atividade(nome), data, data_fim, prioridade, local, descricao_titulo, sala_id';
+
+function responderJson(res, status, objeto) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(JSON.stringify(objeto));
+}
+
+function salaAutorizada(req, solicitada) {
+  const id = resolverSalaDaGravacao(req, solicitada);
+  if (!id || (solicitada != null && Number(solicitada) !== id)) return null;
+  return id;
+}
+
+function camposArea({ area, nome_area, cor_area, cores_area }) {
+  if (!AREAS_ANTIGAS.includes(area) && area !== 'EXTRA') throw new Error('Área inválida.');
+  if (nome_area != null && typeof nome_area !== 'string') throw new Error('Nome de área inválido.');
+  const nome = nome_area?.normalize('NFC').trim().toLocaleUpperCase('pt-BR');
+  const resultado = { area };
+  if (nome_area !== undefined) resultado.nome_area = nome && nome !== area ? nome : null;
+  if (cor_area === undefined && cores_area === undefined) return resultado;
+
+  // Mantém espaços internos, por exemplo a primeira e a quarta cores.
+  let cores = cores_area ?? cor_area;
+  if (cores == null || cores === '' || cores === 'cinza') cores = [];
+  else if (typeof cores === 'string') cores = cores.split(',');
+  if (!Array.isArray(cores) || cores.length > 4) throw new Error('Paleta de área inválida.');
+  const paleta = cores.map(cor => {
+    if (cor == null || cor === '') return null;
+    if (typeof cor !== 'string' || !COR_HEX.test(cor)) throw new Error('Cor de área inválida.');
+    return cor.toUpperCase();
+  });
+  while (paleta.length && !paleta.at(-1)) paleta.pop();
+  if (paleta.length && (!paleta[0] || area !== 'EXTRA')) throw new Error('Paleta de área inválida.');
+  resultado.cores_area = paleta.length ? paleta : null;
+  return resultado;
+}
+
+function areaParaCliente(item) {
+  return {
+    area: item.area,
+    nome_area: item.nome_area,
+    cor_area: item.cores_area?.join(',') || null,
+  };
+}
+
+function dataCivilValida(data) {
+  if (typeof data !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(data) || data < '2020-01-01') return false;
+  const valor = Date.parse(data + 'T00:00:00Z');
+  return Number.isFinite(valor) && new Date(valor).toISOString().slice(0, 10) === data;
+}
+
+function camposAtividade(campos, anterior = {}) {
+  const area = campos.area ?? anterior.area;
+  const tipo = campos.tipo ?? anterior.tipo;
+  const data = campos.data ?? anterior.data;
+  const fim = campos.data_fim === undefined ? anterior.data_fim
+    : campos.data_fim === '' ? null : campos.data_fim;
+  const prioridade = campos.prioridade ?? (
+    campos.local === 'casa' ? 'alta' : campos.local === 'sala' ? 'baixa' : anterior.prioridade
+  );
+  if (!dataCivilValida(data) || (fim != null && (
+    !dataCivilValida(fim) || fim <= data || Date.parse(fim) - Date.parse(data) > 13 * 86400000
+  ))) throw new Error('Use datas válidas a partir de 2020 e um período de até 14 dias.');
+  if (!['alta', 'baixa'].includes(prioridade)) throw new Error('Prioridade inválida.');
+  if (typeof tipo !== 'string' || (!TIPOS_GERAIS.has(tipo) && !TIPO_TURMA.test(tipo))) {
+    throw new Error('Tipo inválido.');
+  }
+  const dados = {
+    ...camposArea({ ...campos, area }),
+    tipo, data, data_fim: fim ?? null, prioridade,
+  };
+  for (const chave of ['descricao_titulo', 'descricao_detalhes']) {
+    if (campos[chave] === undefined) continue;
+    if (typeof campos[chave] !== 'string') throw new Error('Descrição inválida.');
+    dados[chave] = campos[chave];
+  }
+  return dados;
+}
+
+// Antes do seletor de período, a data final vinha na descrição.
+// A leitura não altera o texto armazenado nem cria um período a partir dele.
+function detalhesParaCliente(item) {
+  const texto = item.descricao_detalhes;
+  if (!item.data_fim || !texto || texto.match(/!jiesc\([^)]*\)/gi)?.length !== 1) return texto;
+  const data = item.data_fim.split('-').reverse().join('/');
+  const comando = /!jiesc\((\d{2}\/\d{2}\/\d{4})\)/i.exec(texto);
+  return comando?.[1] === data ? texto.replace(comando[0], '').trim() : texto;
+}
+
+async function professorDoFormulario(campos) {
+  if (campos.professor_id != null && campos.professor_id !== '') {
+    const id = Number(campos.professor_id);
+    if (!Number.isSafeInteger(id) || id < 1) throw new Error('Professor inválido.');
+    return id;
+  }
+  if (!campos.professor?.trim()) return null;
+  const {data, error} = await supabase.from('professores').select('id')
+    .eq('nome', campos.professor.trim()).maybeSingle();
+  if (error || !data) throw new Error('Não foi possível confirmar o professor selecionado.');
+  return data.id;
+}
+
+async function salvarTipoTurma(req, res, id) {
+  try {
+    const campos = await lerCorpoJson(req);
+    const sala_id = salaAutorizada(req, campos.sala_id);
+    if (!sala_id) return responderJson(res, 403, {error: 'Turma não autorizada.'});
+    const nome = typeof campos.nome === 'string' ? campos.nome.trim().replace(/\s+/g, ' ').normalize('NFC') : '';
+    const cor = typeof campos.cor === 'string' ? campos.cor.toUpperCase() : '';
+    const reservado = nome.toLocaleLowerCase('pt-BR');
+    if (['selecione', 'criar tipo'].includes(reservado) ||
+        [...TIPOS_GERAIS].some(tipo => tipo.toLowerCase() === reservado)) {
+      return responderJson(res, 409, {error: 'Esse nome já está em uso.'});
+    }
+    if (!nome || !COR_HEX.test(cor)) return responderJson(res, 400, {error: 'Informe um nome e uma cor válida.'});
+    if (id != null && !TIPO_TURMA.test(id)) return responderJson(res, 400, {error: 'Tipo inválido.'});
+
+    // A alteração afeta todas as atividades vinculadas sem reescrever nenhuma delas.
+    const tipos = supabase.from('tipos_atividade');
+    const query = id == null
+      ? tipos.insert({ id: 'tp-' + crypto.randomBytes(8).toString('hex'), sala_id, nome, cor })
+      : tipos.update({ nome, cor }).eq('id', id).eq('sala_id', sala_id);
+    const {data, error} = await query.select('id, nome, cor').maybeSingle();
+    if (error?.code === '23505') return responderJson(res, 409, {error: 'Esse nome já está em uso.'});
+    if (error) return responderJson(res, 500, {error: 'Não foi possível salvar o tipo.'});
+    if (!data) return responderJson(res, 404, {error: 'Tipo não encontrado nesta turma.'});
+    return responderJson(res, id == null ? 201 : 200, data);
+  } catch {
+    return responderJson(res, 400, {error: 'Não foi possível salvar o tipo.'});
+  }
+}
 
 // Converte data do formulário (dd/mm/aaaa) para ISO (aaaa-mm-dd) antes de salvar
 function converterDataBrParaIso(d, m, a) {
@@ -286,8 +423,10 @@ function limitarTextoNotificacao(valor, limite) {
 
 function criarTextoNotificacao(atividade, evento, opcoes = {}) {
   const tipo = obterTipoNotificacao(atividade);
-  const local = normalizarTextoNotificacao(atividade.local) === 'casa' ? 'casa' : 'sala';
-  const disciplina = formatarDisciplinaNotificacao(atividade.area);
+  const prioridade = atividade.prioridade || (atividade.local === 'casa' ? 'alta' : 'baixa');
+  const disciplina = formatarDisciplinaNotificacao(atividade.nome_area || atividade.area);
+  const personalizado = TIPO_TURMA.test(atividade.tipo) && atividade.tipos_atividade?.nome;
+  const periodo = item => formatarDataCurta(item.data) + (item.data_fim ? ' a ' + formatarDataCurta(item.data_fim) : '');
   const descricao = limitarTextoNotificacao(
     atividade.descricao_titulo || 'Sem título',
     90
@@ -326,23 +465,23 @@ function criarTextoNotificacao(atividade, evento, opcoes = {}) {
   };
 
   let titulo;
-  let dataTexto = formatarDataCurta(atividade.data);
+  let dataTexto = periodo(atividade);
 
   if (evento === 'publicacao') {
-    titulo = titulosPublicacao[tipo];
+    titulo = personalizado || titulosPublicacao[tipo];
   } else if (evento === 'prova-3-dias') {
     titulo = 'Prova em 3 dias';
   } else if (evento === 'lembrete-1-dia') {
-    titulo = titulosAmanha[tipo];
+    titulo = personalizado ? personalizado + ' amanhã' : titulosAmanha[tipo];
   } else if (evento === 'alteracao-data') {
-    titulo = titulosAlteracao[tipo];
-    dataTexto = `${formatarDataCurta(opcoes.dataAnterior)} → ${formatarDataCurta(atividade.data)}`;
+    titulo = personalizado ? 'Data alterada • ' + personalizado : titulosAlteracao[tipo];
+    dataTexto = periodo(opcoes.anterior) + " → " + periodo(atividade);
   } else {
-    titulo = titulosCancelamento[tipo];
+    titulo = personalizado ? 'Cancelamento • ' + personalizado : titulosCancelamento[tipo];
   }
 
   return {
-    titulo: `${titulo} • ${local}`,
+    titulo: `${titulo} • prioridade ${prioridade}`,
     subtitulo: `${disciplina} — ${descricao} • ${dataTexto}`,
   };
 }
@@ -482,8 +621,7 @@ function deveNotificarPublicacao(atividade) {
   const hoje = obterPartesDataHoraBrasil().data;
   if (dataAtividade < hoje) return false;
 
-  const local = normalizarTextoNotificacao(atividade.local);
-  if (dataAtividade === hoje && local === 'sala') return false;
+  if (dataAtividade === hoje && atividade.prioridade === 'baixa') return false;
 
   return true;
 }
@@ -507,14 +645,14 @@ async function processarAlteracaoData(atividadeAnterior, atividadeAtual) {
   const dataAnterior = normalizarDataIso(atividadeAnterior.data);
   const dataAtual = normalizarDataIso(atividadeAtual.data);
 
-  if (!dataAnterior || !dataAtual || dataAnterior === dataAtual) return;
+  if (!dataAnterior || !dataAtual || (dataAnterior === dataAtual && atividadeAnterior.data_fim === atividadeAtual.data_fim)) return;
 
   const hoje = obterPartesDataHoraBrasil().data;
   if (dataAtual < hoje) return;
 
   await marcarAtividadeAnunciada(atividadeAtual);
   await enviarNotificacaoDaAtividade(atividadeAtual, 'alteracao-data', {
-    dataAnterior,
+    anterior: atividadeAnterior,
   });
 }
 
@@ -570,7 +708,7 @@ async function processarLembretesAgendados() {
 
     const { data: atividades, error } = await supabase
       .from('atividades')
-      .select('id, area, tipo, data, local, descricao_titulo, sala_id')
+      .select(CAMPOS_AVISO)
       .in('data', [amanha, daquiTresDias]);
 
     if (error) throw error;
@@ -1120,29 +1258,45 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // --- API: listar atividades (GET /api/atividades)
+  if (req.method === 'POST' && urlPath === '/api/tipos-atividade') {
+    return salvarTipoTurma(req, res);
+  }
+  if (req.method === 'PUT' && urlPath.startsWith('/api/tipos-atividade/')) {
+    return salvarTipoTurma(req, res, urlPath.slice('/api/tipos-atividade/'.length));
+  }
+
+  // O catálogo inclui também os tipos criados e ainda sem atividades.
   if (req.method === 'GET' && urlPath === '/api/atividades') {
     try {
-      const u = new URL(req.url, `http://localhost:${PORT}`);
-      const salaId = u.searchParams.get('sala_id');
-      let query = supabase.from('atividades').select('*, professores(nome)');
-      if (salaId) query = query.eq('sala_id', parseInt(salaId, 10));
-      const { data, error } = await query;
-      if (error) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ error: error.message }));
+      const params = new URL(req.url, 'http://localhost').searchParams;
+      const salaId = Number(params.get('sala_id'));
+      const incluirCatalogo = params.get('catalogo') === '1';
+      if ((incluirCatalogo || params.has('sala_id')) && (!Number.isSafeInteger(salaId) || salaId < 1)) {
+        return responderJson(res, 400, { error: 'Informe uma turma válida.' });
       }
-      // Resolve professor_id → professor (nome) para compatibilidade com o front-end
-      const resultado = (data || []).map(item => ({
+      let query = supabase.from('atividades').select('*, professores(nome)');
+      if (salaId) query = query.eq('sala_id', salaId);
+      const [lista, tipos, areas] = await Promise.all([
+        query,
+        incluirCatalogo && supabase.from('tipos_atividade').select('id, nome, cor')
+          .eq('sala_id', salaId).order('nome'),
+        incluirCatalogo && supabase.from('areas_conhecimento').select('codigo').order('ordem'),
+      ]);
+      if (lista.error || tipos.error || areas.error) {
+        return responderJson(res, 500, { error: 'Não foi possível consultar as atividades.' });
+      }
+      const atividades = (lista.data || []).map(({ professores, ...item }) => ({
         ...item,
-        professor: item.professores?.nome ?? item.professor ?? null,
-        professores: undefined,
+        ...areaParaCliente(item),
+        professor: professores?.nome ?? null,
+        descricao_detalhes: incluirCatalogo ? detalhesParaCliente(item) : item.descricao_detalhes,
       }));
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify(resultado));
-    } catch (e) {
-      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ error: e.message }));
+      if (!incluirCatalogo) return responderJson(res, 200, atividades);
+      return responderJson(res, 200, {
+        atividades, tipos: tipos.data, areas: areas.data.map(area => area.codigo),
+      });
+    } catch {
+      return responderJson(res, 500, { error: 'Não foi possível carregar o calendário.' });
     }
   }
 
@@ -1153,7 +1307,7 @@ const server = http.createServer(async (req, res) => {
       const salaId = u.searchParams.get('sala_id');
       let query = supabase
         .from('grade_aulas')
-        .select('sala_id, dia_semana, posicao, professor_id, area, professores(nome), salas(nome)')
+        .select('sala_id, dia_semana, posicao, professor_id, area, nome_area, cores_area, professores(nome), salas(nome)')
         .order('dia_semana')
         .order('posicao');
       if (salaId) query = query.eq('sala_id', parseInt(salaId, 10));
@@ -1168,7 +1322,7 @@ const server = http.createServer(async (req, res) => {
         sala_nome:    r.salas?.nome ?? null,
         dia_semana:   r.dia_semana,
         posicao:      r.posicao,
-        area:         r.area,
+        ...areaParaCliente(r),
         professor_id: r.professor_id,
         professor:    r.professores?.nome ?? null,
       }));
@@ -1187,7 +1341,7 @@ const server = http.createServer(async (req, res) => {
       const salaId = u.searchParams.get('sala_id');
       let query = supabase
         .from('drives')
-        .select('id, area, professor_id, link, professores(nome)')
+        .select('id, area, nome_area, cores_area, professor_id, link, professores(nome)')
         .order('area');
       if (salaId) query = query.eq('sala_id', parseInt(salaId, 10));
       const { data, error } = await query;
@@ -1198,7 +1352,7 @@ const server = http.createServer(async (req, res) => {
       // Resolve professor_id → professor (nome) para compatibilidade com o front-end
       const resultado = (data || []).map(d => ({
         id:           d.id,
-        area:         d.area,
+        ...areaParaCliente(d),
         link:         d.link,
         professor_id: d.professor_id,
         professor:    d.professores?.nome ?? null,
@@ -1212,105 +1366,44 @@ const server = http.createServer(async (req, res) => {
   }
 
 
-  // --- API: criar drive (POST /api/drives)
-  if (req.method === 'POST' && urlPath === '/api/drives') {
-    let body = '';
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', async () => {
-      try {
-        const campos = JSON.parse(body);
-        const sala_id = resolverSalaDaGravacao(req, campos.sala_id);
-
-        if (sala_id === null) {
-          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ error: 'Sala não autorizada' }));
+  // Horários e drives compartilham a área personalizada e o autor.
+  const gravarHorario = req.method === 'PUT' && urlPath === '/api/grade-aulas';
+  const criarDrive = req.method === 'POST' && urlPath === '/api/drives';
+  const editarDrive = req.method === 'PUT' && urlPath.startsWith('/api/drives/');
+  if (gravarHorario || criarDrive || editarDrive) {
+    try {
+      const campos = await lerCorpoJson(req);
+      const sala_id = salaAutorizada(req, campos.sala_id);
+      if (!sala_id) return responderJson(res, 403, {error: 'Sala não autorizada'});
+      const valores = camposArea(campos);
+      valores.professor_id = await professorDoFormulario(campos);
+      if (gravarHorario) {
+        const {dia_semana, posicao} = campos;
+        if (!Number.isInteger(dia_semana) || dia_semana < 1 || dia_semana > 5 ||
+            !Number.isInteger(posicao) || posicao < 1 || posicao > 6) {
+          return responderJson(res, 400, {error: 'Horário inválido.'});
         }
-
-        campos.sala_id = sala_id;
-        if (campos.link != null && !linkDriveValido(campos.link)) {
-          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ error: 'Endereço de drive inválido.' }));
-        }
-
-        // Resolve nome → professor_id se vier o campo "professor" (nome)
-        if (campos.professor && !campos.professor_id) {
-          const { data: prof } = await supabase
-            .from('professores')
-            .select('id')
-            .eq('nome', campos.professor)
-            .maybeSingle();
-          campos.professor_id = prof ? prof.id : null;
-          delete campos.professor;
-        }
-        const { data, error } = await supabase.from('drives').insert([campos]).select().single();
-        if (error) {
-          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ error: error.message }));
-        }
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify(data));
-      } catch (e) {
-        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ error: e.message }));
+        const {error} = await supabase.from('grade_aulas').upsert(
+          {sala_id, dia_semana, posicao, ...valores},
+          {onConflict: 'sala_id,dia_semana,posicao'}
+        );
+        if (error) return responderJson(res, 500, {error: 'Não foi possível salvar o horário.'});
+        return responderJson(res, 200, {ok: true});
       }
-    });
-    return;
-  }
 
-  // --- API: editar drive (PUT /api/drives/:id)
-  if (req.method === 'PUT' && urlPath.startsWith('/api/drives/')) {
-    const id = urlPath.split('/').pop();
-    let body = '';
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', async () => {
-      try {
-        const campos = JSON.parse(body);
-        delete campos.sala_id;
-        if (campos.link != null && !linkDriveValido(campos.link)) {
-          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ error: 'Endereço de drive inválido.' }));
-        }
-
-        // Resolve nome → professor_id se vier o campo "professor" (nome)
-        if (campos.professor && !campos.professor_id) {
-          const { data: prof } = await supabase
-            .from('professores')
-            .select('id')
-            .eq('nome', campos.professor)
-            .maybeSingle();
-          campos.professor_id = prof ? prof.id : null;
-          delete campos.professor;
-        }
-
-        let query = supabase
-          .from('drives')
-          .update(campos)
-          .eq('id', id);
-
-        query = restringirQueryASala(query, req);
-
-        const { data, error } = await query
-          .select('id')
-          .maybeSingle();
-
-        if (error) {
-          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ error: error.message }));
-        }
-
-        if (!data) {
-          res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ error: 'Drive não encontrado nesta sala' }));
-        }
-
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ ok: true }));
-      } catch (e) {
-        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ error: e.message }));
-      }
-    });
-    return;
+      if (!linkDriveValido(campos.link)) return responderJson(res, 400, {error: 'Endereço de drive inválido.'});
+      valores.link = campos.link;
+      const drives = supabase.from('drives');
+      const query = criarDrive
+        ? drives.insert({...valores, sala_id})
+        : drives.update(valores).eq('id', urlPath.split('/').pop()).eq('sala_id', sala_id);
+      const {data, error} = await query.select().maybeSingle();
+      if (error) return responderJson(res, 500, {error: 'Não foi possível salvar o drive.'});
+      if (!data) return responderJson(res, 404, {error: 'Drive não encontrado nesta sala'});
+      return responderJson(res, 200, criarDrive ? data : {ok: true});
+    } catch (e) {
+      return responderJson(res, 400, {error: e.message});
+    }
   }
 
   // --- API: apagar drive (DELETE /api/drives/:id)
@@ -1345,80 +1438,6 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ error: e.message }));
     }
-  }
-
-  // --- API: editar/criar aula na grade (PUT /api/grade-aulas)
-  // Upsert por (sala_id, dia_semana, posicao)
-  if (req.method === 'PUT' && urlPath === '/api/grade-aulas') {
-    let body = '';
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', async () => {
-      try {
-        const campos = JSON.parse(body);
-        const { dia_semana, posicao, area } = campos;
-        const sala_id = resolverSalaDaGravacao(req, campos.sala_id);
-        let professor_id = campos.professor_id ?? null;
-
-        if (sala_id === null) {
-          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ error: 'Sala não autorizada' }));
-        }
-
-        // Resolve nome → professor_id se vier o campo "professor" (nome) sem o id
-        if (campos.professor && !professor_id) {
-          const { data: prof, error: erroProfessor } = await supabase
-            .from('professores')
-            .select('id')
-            .eq('nome', campos.professor)
-            .maybeSingle();
-
-          if (erroProfessor) throw erroProfessor;
-          professor_id = prof ? prof.id : null;
-        }
-
-        // Tenta atualizar na sala atual; se não existir, insere
-        const { data: existing, error: erroBusca } = await supabase
-          .from('grade_aulas')
-          .select('id')
-          .eq('sala_id', sala_id)
-          .eq('dia_semana', dia_semana)
-          .eq('posicao', posicao)
-          .maybeSingle();
-
-        if (erroBusca) throw erroBusca;
-
-        let error;
-
-        if (existing) {
-          ({ error } = await supabase
-            .from('grade_aulas')
-            .update({ area, professor_id })
-            .eq('id', existing.id));
-        } else {
-          ({ error } = await supabase
-            .from('grade_aulas')
-            .insert([{
-              sala_id,
-              dia_semana,
-              posicao,
-              area,
-              professor_id,
-            }]));
-        }
-
-        if (error) {
-          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ error: error.message }));
-        }
-
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ ok: true }));
-      } catch (e) {
-        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ error: e.message }));
-      }
-    });
-    return;
   }
 
   // --- API: listar professores (GET /api/professores)
@@ -1522,7 +1541,7 @@ const server = http.createServer(async (req, res) => {
 
       let queryAtividade = supabase
         .from('atividades')
-        .select('id, area, tipo, data, local, descricao_titulo, sala_id')
+        .select(CAMPOS_AVISO)
         .eq('id', id);
 
       queryAtividade = restringirQueryASala(queryAtividade, req);
@@ -1663,89 +1682,33 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'PUT' && urlPath.startsWith('/api/atividades/')) {
     try {
       const id = urlPath.split('/').pop();
-      let body = '';
-      req.on('data', chunk => { body += chunk; });
-      req.on('end', async () => {
-        try {
-          const campos = JSON.parse(body);
-          delete campos.sala_id;
+      const campos = await lerCorpoJson(req, 1024 * 1024);
+      const consulta = supabase.from('atividades').select(CAMPOS_AVISO).eq('id', id);
+      const {data: anterior, error: erroBusca} = await restringirQueryASala(consulta, req).maybeSingle();
+      if (erroBusca) return responderJson(res, 500, {error: 'Erro ao localizar atividade.'});
+      if (!anterior) return responderJson(res, 404, {error: 'Atividade não encontrada nesta sala'});
 
-          let queryAnterior = supabase
-            .from('atividades')
-            .select('id, area, tipo, data, local, descricao_titulo, sala_id')
-            .eq('id', id);
-
-          queryAnterior = restringirQueryASala(queryAnterior, req);
-
-          const {
-            data: atividadeAnterior,
-            error: erroAtividadeAnterior,
-          } = await queryAnterior.maybeSingle();
-
-          if (erroAtividadeAnterior) {
-            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-            return res.end(JSON.stringify({ error: erroAtividadeAnterior.message }));
-          }
-
-          if (!atividadeAnterior) {
-            res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-            return res.end(JSON.stringify({ error: 'Atividade não encontrada nesta sala' }));
-          }
-
-          // Resolve nome → professor_id se vier o campo "professor" sem o id
-          if (campos.professor && !campos.professor_id) {
-            const { data: prof } = await supabase
-              .from('professores')
-              .select('id')
-              .eq('nome', campos.professor)
-              .maybeSingle();
-            campos.professor_id = prof ? prof.id : null;
-            delete campos.professor;
-          }
-
-          let query = supabase
-            .from('atividades')
-            .update(campos)
-            .eq('id', id);
-
-          query = restringirQueryASala(query, req);
-
-          const { data, error } = await query
-            .select('id, area, tipo, data, local, descricao_titulo, sala_id')
-            .maybeSingle();
-
-          if (error) {
-            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-            return res.end(JSON.stringify({ error: error.message }));
-          }
-
-          if (!data) {
-            res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-            return res.end(JSON.stringify({ error: 'Atividade não encontrada nesta sala' }));
-          }
-
-          try {
-            await processarAlteracaoData(atividadeAnterior, data);
-          } catch (erro) {
-            console.error('[notificacoes] Falha ao avisar alteração de data:', erro.message);
-          }
-
-          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ ok: true }));
-        } catch (e) {
-          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ error: 'JSON inválido: ' + e.message }));
-        }
-      });
-      return;
+      const valores = camposAtividade(campos, anterior);
+      if ('professor' in campos || 'professor_id' in campos) {
+        valores.professor_id = await professorDoFormulario(campos);
+      }
+      const {data, error} = await supabase.from('atividades').update(valores)
+        .eq('id', id).eq('sala_id', anterior.sala_id).select(CAMPOS_AVISO).maybeSingle();
+      if (error) return responderJson(res, error.code === '23503' ? 400 : 500, {error: 'Erro ao editar atividade.'});
+      if (!data) return responderJson(res, 404, {error: 'Atividade não encontrada nesta sala'});
+      try {
+        await processarAlteracaoData(anterior, data);
+      } catch (erro) {
+        console.error('[notificacoes] Falha ao avisar alteração de data:', erro.message);
+      }
+      return responderJson(res, 200, {ok: true});
     } catch (e) {
-      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ error: e.message }));
+      return responderJson(res, 400, {error: e.message});
     }
   }
 
   // --- POST: recebe formulário e grava no Supabase
-  if (req.method === 'POST') {
+  if (req.method === 'POST' && urlPath === '/') {
     const form = new IncomingForm({
       multiples: true,
       keepExtensions: true,
@@ -1761,45 +1724,35 @@ const server = http.createServer(async (req, res) => {
 
       const get = (v) => (Array.isArray(v) ? v[0] : v);
 
-      // Resolve professor: prioriza "professor-id" (id direto), senão busca pelo nome em "entrada-professor"
-      let professor_id = null;
-      const professorIdRaw = get(fields['professor-id'] || '');
-      if (professorIdRaw) {
-        professor_id = parseInt(professorIdRaw, 10) || null;
-      } else {
-        const professorNome = (get(fields['entrada-professor'] || '')).trim();
-        if (professorNome) {
-          const { data: profData } = await supabase
-            .from('professores')
-            .select('id')
-            .eq('nome', professorNome)
-            .maybeSingle();
-          professor_id = profData ? profData.id : null;
+      const campo = nome => get(fields[nome]);
+      const sala_id = salaAutorizada(req, campo('sala_id'));
+      if (!sala_id) return responderJson(res, 403, {error: 'Sala não autorizada'});
+      let novoRegistro;
+      try {
+        const valores = camposAtividade({
+          area: campo('area') ?? AREAS_ANTIGAS[Number(campo('deslizador'))],
+          nome_area: campo('nome_area'),
+          cor_area: campo('cor_area'),
+          tipo: campo('tipo'),
+          data: converterDataBrParaIso(campo('dia'), campo('mes'), campo('ano')),
+          data_fim: campo('data_fim'),
+          prioridade: campo('prioridade') ?? (campo('chave-local') === 'on' ? 'alta' : 'baixa'),
+          descricao_titulo: campo('entrada-titulo') || '',
+          descricao_detalhes: campo('entrada-detalhes') || '',
+        });
+        if (TIPO_TURMA.test(valores.tipo)) {
+          const {data, error} = await supabase.from('tipos_atividade').select('id')
+            .eq('id', valores.tipo).eq('sala_id', sala_id).maybeSingle();
+          if (error) return responderJson(res, 500, {error: 'Erro ao consultar tipo.'});
+          if (!data) return responderJson(res, 400, {error: 'Tipo indisponível nesta turma.'});
         }
+        const professor_id = await professorDoFormulario({
+          professor: campo('entrada-professor'), professor_id: campo('professor-id'),
+        });
+        novoRegistro = {...valores, professor_id, sala_id, anexo: false, arquivos: []};
+      } catch (erro) {
+        return responderJson(res, 400, {error: erro.message});
       }
-
-      const salaIdPost = resolverSalaDaGravacao(
-        req,
-        get(fields['sala_id'] || '')
-      );
-
-      if (salaIdPost === null) {
-        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ error: 'Sala não autorizada' }));
-      }
-
-      const novoRegistro = {
-        area: MATERIAS[parseInt(get(fields['deslizador'] || '0'), 10)] || 'DESCONHECIDO',
-        professor_id,
-        tipo: get(fields['tipo'] || 'Tarefa'),
-        data: converterDataBrParaIso(get(fields['dia']), get(fields['mes']), get(fields['ano'])),
-        local: get(fields['chave-local']) === 'on' ? 'casa' : 'sala',
-        descricao_titulo: get(fields['entrada-titulo'] || ''),
-        descricao_detalhes: get(fields['entrada-detalhes'] || ''),
-        anexo: false,
-        arquivos: [],
-        sala_id: salaIdPost,
-      };
 
       let lista = files['arquivo'];
       if (lista) {
@@ -1840,7 +1793,7 @@ const server = http.createServer(async (req, res) => {
       const { data: atividadeCriada, error: dbErr } = await supabase
         .from('atividades')
         .insert([novoRegistro])
-        .select('id, area, tipo, data, local, descricao_titulo, sala_id')
+        .select(CAMPOS_AVISO)
         .single();
 
       if (dbErr) {
