@@ -8,6 +8,7 @@ const { createClient } = require('@supabase/supabase-js');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const webpush = require('web-push');
+const Recorrencia = require('./recorrencia.js');
 
 const PORT = process.env.PORT || 3000;
 const RAIZ = __dirname;
@@ -175,7 +176,7 @@ const AREAS_ANTIGAS = ['MATEMÁTICA', 'ITINERÁRIO', 'LINGUAGENS', 'HUMANAS', 'N
 const TIPOS_GERAIS = new Set(['Tarefa', 'Projeto', 'Teste', 'Prova', 'Evento']);
 const TIPO_TURMA = /^tp-[0-9a-f]{16}$/;
 const COR_HEX = /^#[0-9a-f]{6}$/i;
-const CAMPOS_AVISO = 'id, area, nome_area, tipo, tipos_atividade(nome), data, data_fim, prioridade, local, descricao_titulo, sala_id';
+const CAMPOS_AVISO = 'id, area, nome_area, tipo, tipos_atividade(nome), data, data_fim, prioridade, local, descricao_titulo, descricao_detalhes, sala_id';
 
 function responderJson(res, status, objeto) {
   res.writeHead(status, {
@@ -520,7 +521,9 @@ async function enviarNotificacaoDaAtividade(atividade, evento, opcoes = {}) {
 
   const texto = criarTextoNotificacao(atividade, evento, opcoes);
   const atividadeId = String(atividade.id);
-  const url = `/?atividade=${encodeURIComponent(atividadeId)}&sala=${encodeURIComponent(salaId)}`;
+  const parametros = new URLSearchParams({atividade: atividadeId, sala: String(salaId)});
+  const ocorrencia = Recorrencia.regra(atividade).tipo ? atividade.data : undefined;
+  if (ocorrencia) parametros.set('ocorrencia', ocorrencia);
   const payload = JSON.stringify({
     title: texto.titulo,
     body: texto.subtitulo,
@@ -529,7 +532,8 @@ async function enviarNotificacaoDaAtividade(atividade, evento, opcoes = {}) {
     data: {
       atividadeId,
       salaId,
-      url,
+      ocorrencia,
+      url: '/?' + parametros,
     },
   });
 
@@ -626,8 +630,15 @@ function deveNotificarPublicacao(atividade) {
   return true;
 }
 
-async function processarPublicacaoAtividade(atividade) {
+function atividadeParaAviso(item, hoje) {
+  if (!Recorrencia.regra(item).tipo) return item;
+  return Recorrencia.proxima(item, Recorrencia.dia(hoje), false);
+}
+
+async function processarPublicacaoAtividade(item) {
   const hoje = obterPartesDataHoraBrasil().data;
+  const atividade = atividadeParaAviso(item, hoje);
+  if (!atividade) return;
 
   try {
     await registrarEventoUnico(atividade.id, 'publicacao', hoje);
@@ -641,13 +652,16 @@ async function processarPublicacaoAtividade(atividade) {
   await enviarNotificacaoDaAtividade(atividade, 'publicacao');
 }
 
-async function processarAlteracaoData(atividadeAnterior, atividadeAtual) {
+async function processarAlteracaoData(anterior, atual) {
+  const hoje = obterPartesDataHoraBrasil().data;
+  const atividadeAtual = atividadeParaAviso(atual, hoje);
+  if (!atividadeAtual) return;
+  const atividadeAnterior = atividadeParaAviso(anterior, hoje) || anterior;
   const dataAnterior = normalizarDataIso(atividadeAnterior.data);
   const dataAtual = normalizarDataIso(atividadeAtual.data);
 
   if (!dataAnterior || !dataAtual || (dataAnterior === dataAtual && atividadeAnterior.data_fim === atividadeAtual.data_fim)) return;
 
-  const hoje = obterPartesDataHoraBrasil().data;
   if (dataAtual < hoje) return;
 
   await marcarAtividadeAnunciada(atividadeAtual);
@@ -656,11 +670,13 @@ async function processarAlteracaoData(atividadeAnterior, atividadeAtual) {
   });
 }
 
-async function processarCancelamentoAtividade(atividade, atividadeAnunciada) {
+async function processarCancelamentoAtividade(item, atividadeAnunciada) {
+  const hoje = obterPartesDataHoraBrasil().data;
+  const atividade = atividadeParaAviso(item, hoje);
+  if (!atividade) return;
   const dataAtividade = normalizarDataIso(atividade.data);
   if (!dataAtividade) return;
 
-  const hoje = obterPartesDataHoraBrasil().data;
   if (dataAtividade < hoje) return;
 
   const deveAvisar = dataAtividade > hoje || atividadeAnunciada;
@@ -693,6 +709,28 @@ async function enviarLembreteUnico(atividade, evento, hoje) {
   await enviarNotificacaoDaAtividade(atividade, evento);
 }
 
+async function* atividadesParaLembrete(amanha, daquiTresDias) {
+  // Inclui séries iniciadas no passado. A ocorrência precisa começar no dia do aviso.
+  const filtro = [
+    `data.in.(${amanha},${daquiTresDias})`,
+    'descricao_detalhes.ilike.*!semanal*',
+    'descricao_detalhes.ilike.*!mensal*',
+    'descricao_detalhes.ilike.*!anual*',
+  ].join(',');
+  const referencia = Recorrencia.dia(amanha);
+  const lote = 500;
+  for (let inicio = 0; ; inicio += lote) {
+    const {data, error} = await supabase.from('atividades').select(CAMPOS_AVISO)
+      .lte('data', daquiTresDias).or(filtro).order('id').range(inicio, inicio + lote - 1);
+    if (error) throw error;
+    for (const item of data) {
+      const atividade = Recorrencia.proxima(item, referencia, false);
+      if (atividade && (atividade.data === amanha || atividade.data === daquiTresDias)) yield atividade;
+    }
+    if (data.length < lote) break;
+  }
+}
+
 async function processarLembretesAgendados() {
   if (!notificacoesConfiguradas || processamentoLembretesEmAndamento) return;
 
@@ -706,14 +744,7 @@ async function processarLembretesAgendados() {
     const amanha = adicionarDiasDataIso(hoje, 1);
     const daquiTresDias = adicionarDiasDataIso(hoje, 3);
 
-    const { data: atividades, error } = await supabase
-      .from('atividades')
-      .select(CAMPOS_AVISO)
-      .in('data', [amanha, daquiTresDias]);
-
-    if (error) throw error;
-
-    for (const atividade of atividades || []) {
+    for await (const atividade of atividadesParaLembrete(amanha, daquiTresDias)) {
       const dataAtividade = normalizarDataIso(atividade.data);
       const tipo = obterTipoNotificacao(atividade);
 

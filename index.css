@@ -2863,6 +2863,10 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
   opacity: 0.25;
 }
 
+.preview-detalhes .comando-recorrencia {
+    opacity: .25;
+}
+
 .asterisco-preview {
   opacity: 0.25;
 }

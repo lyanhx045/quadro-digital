@@ -24,7 +24,7 @@
    const item=todosDados.find(a=>String(a.id)===card.dataset.itemId);
    if(item){
     caminho=base+'-'+item.prioridade+'-'+item.id;
-    if(!periodoJiesc(item))dia='';
+    if(!periodoJiesc(item)&&!Recorrencia.regra(item).tipo)dia='';
    }
   }
   if(confirmacao){const el=(confirmacao.tipo==='drives'?_overlayAcessarDrive:_overlayAcessarPlataforma);if(el?.classList.contains('aberto')){caminho='material-'+confirmacao.tipo+'-'+confirmacao.id;dia='';}else confirmacao=null;}
@@ -74,13 +74,13 @@
       const consulta=new URL(location.href).searchParams.get('dia')?.replaceAll('-','/');
       const hoje=new Date();
       const data=consulta && dataCivilJiesc(consulta)!==null && (!item||atividadeNoDia(item,consulta))
-       ? consulta : item?.data||formatarDataParaComparacao(hoje.getDate(),hoje.getMonth(),hoje.getFullYear());
+        ? consulta : item?dataParaAbrirAtividade(item):formatarDataParaComparacao(hoje.getDate(),hoje.getMonth(),hoje.getFullYear());
       const [d,mes,ano]=data.split('/').map(Number);
       mesAtual=mes-1;
       anoAtual=ano;
       renderizarCalendarioComEventos();
       abrirPainelDia(d,mes-1,data,item?.prioridade || prioridadeDoLink(m[1]));
-     }else if(item&&!proximasCasaCache?.includes(item)){
+     }else if(item&&!proximasCasaCache?.some(a=>a.id===item.id)){
       atualizarCacheAtividadesProximas(item.id);
       renderizarListaAtividadesProximas();
      }

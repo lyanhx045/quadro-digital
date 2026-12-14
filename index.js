@@ -590,12 +590,14 @@ function _inicializarControleNotificacoes(raiz) {
 function _lerDestinoAtividadeNotificacaoDaUrl() {
   const url = new URL(window.location.href);
   const atividadeId = url.searchParams.get('atividade');
+  const ocorrencia = url.searchParams.get('ocorrencia');
   const salaId = Number(url.searchParams.get('sala'));
   const tinhaDestino = url.searchParams.has('atividade') || url.searchParams.has('sala');
 
   if (tinhaDestino) {
     url.searchParams.delete('atividade');
     url.searchParams.delete('sala');
+    url.searchParams.delete('ocorrencia');
     history.replaceState(null, '', url.pathname + url.search + url.hash);
   }
 
@@ -604,7 +606,7 @@ function _lerDestinoAtividadeNotificacaoDaUrl() {
     return null;
   }
 
-  return { atividadeId: String(atividadeId), salaId };
+  return { atividadeId: String(atividadeId), salaId, ocorrencia };
 }
 
 function _abrirCalendarioInicialNotificacao() {
@@ -655,7 +657,8 @@ async function _abrirAtividadeNotificacaoPendente() {
       return _abrirCalendarioInicialNotificacao();
     }
 
-    const [dia, mes, ano] = atividade.data.split('/').map(Number);
+    const data = dataParaAbrirAtividade(atividade, destino.ocorrencia);
+    const [dia, mes, ano] = data.split('/').map(Number);
     if (!dia || !mes || !ano) {
       return _abrirCalendarioInicialNotificacao();
     }
@@ -667,7 +670,7 @@ async function _abrirAtividadeNotificacaoPendente() {
     if (botaoCalendario) botaoCalendario.click();
 
     renderizarCalendarioComEventos();
-    abrirPainelDia(dia, mes - 1, atividade.data, atividade.prioridade);
+    abrirPainelDia(dia, mes - 1, data, atividade.prioridade);
 
     const card = Array.from(
       document.querySelectorAll('#lista-atividades-dia .card-atividade')
@@ -713,7 +716,7 @@ if ('serviceWorker' in navigator) {
       return;
     }
 
-    _atividadeNotificacaoPendente = { atividadeId, salaId };
+    _atividadeNotificacaoPendente = { atividadeId, salaId, ocorrencia: evento.data.ocorrencia };
     _abrirAtividadeNotificacaoPendente();
   });
 }
@@ -1436,7 +1439,10 @@ function _exibirConfirmacaoApagar(card) {
 
   // Atualiza subtítulo com o título da atividade
   const subtitulo = document.getElementById('_apagar-subtitulo');
-  if (subtitulo) subtitulo.textContent = item.descricao_titulo || 'sem título';
+  if (subtitulo) {
+    subtitulo.previousElementSibling.textContent = Recorrencia.regra(item).tipo ? 'apagar toda a série?' : 'apagar atividade?';
+    subtitulo.textContent = item.descricao_titulo || 'sem título';
+  }
 
   // Troca o handler do botão confirmar a cada abertura
   const btnConf = document.getElementById('_apagar-confirmar');
@@ -1544,10 +1550,7 @@ const normalizarTexto = (t) =>
 // O calendário e a validação usam as datas mesmo se o módulo visual não carregar.
 // Datas civis em UTC evitam deslocamentos por horário de verão.
 function dataCivilJiesc(texto){
- const m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(texto||''));if(!m)return null;
- const d=+m[1],mes=+m[2],ano=+m[3];if(ano<1)return null;
- const date=new Date(0);date.setUTCFullYear(ano,mes-1,d);date.setUTCHours(0,0,0,0);
- return date.getUTCFullYear()===ano&&date.getUTCMonth()===mes-1&&date.getUTCDate()===d?date.getTime():null;
+  return texto?.includes('/') ? Recorrencia.dia(texto) : null;
 }
 function dataFormularioJiesc(){
  return ['dia','mes','ano'].map(id=>{
@@ -1557,24 +1560,30 @@ function dataFormularioJiesc(){
 }
 function periodoJiesc(item){
   if (!item?.data_fim) return null;
-  const inicio = dataCivilJiesc(item.data);
-  const fim = dataCivilJiesc(item.data_fim.split('-').reverse().join('/'));
-  if (inicio == null || fim == null || fim <= inicio || fim-inicio > 13*86400000) return null;
-  return {inicio, fim};
+  const {inicio, duracao} = Recorrencia.regra(item);
+  return duracao ? {inicio, fim: inicio + duracao} : null;
 }
 function atividadeNoDia(item, data) {
   if (item.data === data) return true;
-  if (!item.data_fim) return false;
-  const periodo = periodoJiesc(item);
-  if (!periodo) return false;
-  const dia = dataCivilJiesc(data);
-  return dia !== null && dia >= periodo.inicio && dia <= periodo.fim;
+  if (!item.data_fim && !Recorrencia.regra(item).tipo) return false;
+  return Recorrencia.ocorre(item, dataCivilJiesc(data));
+}
+
+function hojeCivil() {
+  const hoje = new Date();
+  return Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+}
+
+function dataParaAbrirAtividade(item, ocorrencia) {
+  if (!Recorrencia.regra(item).tipo) return item.data;
+  const indicada = Recorrencia.noDia(item, Recorrencia.dia(ocorrencia));
+  return indicada?.data || Recorrencia.proxima(item, hojeCivil())?.data || item.data;
 }
 
 function _contarCaracteresUteis(texto, ignorarComandos = false) {
   let valor = String(texto || '');
   if (ignorarComandos) {
-    valor = valor.replace(/!(?:halloween|minecraft|chocolate)\b/gi, '');
+    valor = Recorrencia.semComandos(valor).replace(/!(?:halloween|minecraft|chocolate)\b/gi, '');
   }
   return valor.replace(/\s/g, '').length;
 }
@@ -1599,7 +1608,7 @@ function formatarLinksDescricao(html, classe) {
 
 function formatarTextoDescricao(texto) {
   if (!texto || typeof texto !== 'string') return '';
-  let s = texto
+  let s = Recorrencia.semComandos(texto)
     .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   s = s.replace(/\*\*(.*?)\*\*/g,'<span class="texto-negrito">$1</span>');
   s = formatarLinksDescricao(s, 'texto-link');
@@ -4350,6 +4359,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
     function formatarPreviewDescricao(texto) {
       if (!texto || typeof texto !== 'string') return '';
       let s = texto.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      s = Recorrencia.destacar(s);
       s = s.replace(/\*\*(.*?)\*\*/g, (_,c) => `<span class="asterisco-preview">**</span><span class="texto-negrito-descricao">${c}</span><span class="asterisco-preview">**</span>`);
       s = formatarLinksDescricao(s, 'texto-link-descricao');
       s = s.replace(/\n/g,'<br>');
@@ -4499,7 +4509,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
       function atualizarEspelho() {
         if (!inpDet || !prevDet) return;
         // Só suspende o corretor enquanto a descrição contém um comando.
-        if (/!(?:halloween|minecraft|chocolate)\b/i.test(inpDet.value)) inpDet.spellcheck = false;
+        if (Recorrencia.frequencia(inpDet.value) || /!(?:halloween|minecraft|chocolate)\b/i.test(inpDet.value)) inpDet.spellcheck = false;
         else inpDet.removeAttribute('spellcheck');
         prevDet.innerHTML = formatarPreviewDescricao(inpDet.value);
         prevDet.scrollTop = inpDet.scrollTop;
@@ -5327,8 +5337,7 @@ function _formatarDetalhesPrevia(texto) {
 
 // ── Contadores para aba calendário ───────────────────────
 function _popularContadoresManuais(root) {
-  const hoje = new Date();
-  hoje.setHours(0, 0, 0, 0);
+  const hoje = hojeCivil();
 
   const contagem = Object.fromEntries(window.tiposAtividade.chaves().map(chave=>[chave,0]));
 
@@ -5340,7 +5349,7 @@ function _popularContadoresManuais(root) {
 
     if (!atividadeVisivel(item)) return;
 
-    if (ultimoDiaAtividade(item) >= hoje) contagem[tipo]++;
+    if (Recorrencia.proxima(item, hoje)) contagem[tipo]++;
   });
 
   window.tiposAtividade.atualizarManual(root || document,contagem);
@@ -6411,56 +6420,27 @@ function montarPainelAtividadesProximas() {
 // ── Lógica do painel próximo ─────────────────────────────
 let proximasCasaCache = null;
 
-function converterDataBrParaDate(str) {
-  const parts = (str || '').split('/');
-  if (parts.length !== 3) return new Date(NaN);
-  return new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), 0, 0, 0, 0);
-}
-
-function obterDataAtualSemHorario() {
-  const h = new Date();
-  return new Date(h.getFullYear(), h.getMonth(), h.getDate(), 0, 0, 0, 0);
-}
-
-function obterPrioridadeTipoAtividade(tipo) {
-  const t = normalizarTexto(tipo);
-  if (t === 'evento') return 0;
-  if (t === 'prova')   return 1;
-  if (t === 'teste')   return 2;
-  if (t === 'projeto') return 3;
-  if (t === 'tarefa')  return 4;
-  return 99;
-}
-
 function ordenarAtividadesProximas(a, b) {
-  const da = converterDataBrParaDate(a.data).getTime();
-  const db = converterDataBrParaDate(b.data).getTime();
+  const da = Recorrencia.regra(a).inicio;
+  const db = Recorrencia.regra(b).inicio;
   if (da !== db) return da - db;
   const prioridade = Number(b.prioridade === 'alta') - Number(a.prioridade === 'alta');
   if (prioridade) return prioridade;
-  const pa = obterPrioridadeTipoAtividade(a.tipo);
-  const pb = obterPrioridadeTipoAtividade(b.tipo);
-  if (pa !== pb) return pa - pb;
   return (a.descricao_titulo || '').toLowerCase()
     .localeCompare((b.descricao_titulo || '').toLowerCase());
 }
 
-function ultimoDiaAtividade(item) {
-  const fim = item.data_fim ? item.data_fim.split('-').reverse().join('/') : item.data;
-  return converterDataBrParaDate(fim).getTime();
-}
-
 function atualizarCacheAtividadesProximas(idVinculado = null) {
-  const hoje = obterDataAtualSemHorario().getTime();
+  const hoje = hojeCivil();
   proximasCasaCache = (todosDados || [])
     .filter(item => {
       if (!item || !item.data) return false;
-      const t = ultimoDiaAtividade(item);
-      if (!Number.isFinite(t) || t < hoje) return false;
       // O link pode apontar para uma tarefa fora do filtro de prioridades.
       if (idVinculado != null && String(item.id) === String(idVinculado)) return true;
       return atividadeVisivel(item);
     })
+    .map(item => Recorrencia.proxima(item, hoje))
+    .filter(Boolean)
     .sort(ordenarAtividadesProximas);
 }
 
@@ -6833,17 +6813,23 @@ function marcarDiasDoMes(ordemDias, infoMes, mesAtual, anoAtual, todosDados) {
   const posicaoDia1 = ordemDias.indexOf(primeiroDia);
   const hoje = new Date();
 
-  // Pré-indexa atividades por data para evitar N×35 iterações de filter
+  // Só expande períodos e séries dentro da grade, sem criar cópias permanentes.
   const _indiceAtividades = Object.create(null);
+  const primeiro = Date.UTC(anoAtual, mesAtual, 1 - posicaoDia1);
+  const totalDias = Math.max(35, posicaoDia1 + ultimoDiaDoMes);
   todosDados.forEach(t => {
     if (!t || !t.data) return;
-    const periodo=periodoJiesc(t);
-    if(!periodo){(_indiceAtividades[t.data] = _indiceAtividades[t.data] || []).push(t);return;}
-    // Indexa somente a janela visível, mesmo que o período dure anos.
-    for(let offset=-7;offset<43;offset++){
-      const dia=new Date(anoAtual,mesAtual,1+offset,12);
-      const chave=formatarDataParaComparacao(dia.getDate(),dia.getMonth(),dia.getFullYear());
-      if(atividadeNoDia(t,chave))(_indiceAtividades[chave]=_indiceAtividades[chave]||[]).push(t);
+    const regra = Recorrencia.regra(t);
+    if (!regra.tipo && !regra.duracao) {
+      (_indiceAtividades[t.data] ??= []).push(t);
+      return;
+    }
+    for (let i = 0; i < totalDias; i++) {
+      const dia = primeiro + i * 86400000;
+      if (!Recorrencia.ocorre(t, dia)) continue;
+      const data = new Date(dia);
+      const chave = formatarDataParaComparacao(data.getUTCDate(), data.getUTCMonth(), data.getUTCFullYear());
+      (_indiceAtividades[chave] ??= []).push(t);
     }
   });
 
@@ -6939,7 +6925,8 @@ function navegarEntreMesesSemAnimacao(dir) {
 
 // ── Painel do dia ────────────────────────────────────────
 function atividadesDaData(dataStr) {
-  return todosDados.filter(item => atividadeNoDia(item, dataStr));
+  const referencia = dataCivilJiesc(dataStr);
+  return todosDados.map(item => Recorrencia.noDia(item, referencia)).filter(Boolean);
 }
 
 function prioridadeInicialDia(itensDia) {

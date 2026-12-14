@@ -1,6 +1,7 @@
-const CACHE = 'quadro-d0c7a9996781';
+const CACHE = 'quadro-97fec1ccc091';
 
 const ARQUIVOS_OFFLINE = [
+  '/recorrencia.js?v=0876d8e292a2',
   '/periodo.css?v=90bfe91bd122',
   '/aparencia.css?v=b4355e71d748',
   '/tipo.css?v=e819b81e29fd',
@@ -38,14 +39,14 @@ const ARQUIVOS_OFFLINE = [
   '/minecraft-atividade.css?v=b23870f26a04',
   '/halloween-atividade.css?v=05a13252ba4a',
   '/halloween-atividade.js?v=bb4a90a3fea1',
-  '/navegacao-links.js?v=58d737cdc118',
+  '/navegacao-links.js?v=d2181d5bcb4c',
   '/mencoes-atividades.css?v=d35fc8647743',
   '/mencoes-atividades.js?v=274e79521b93',
   '/horario-professores.css?v=92a3724765f9',
   '/horario-professores.js?v=92a3724765f9',
   '/index.html',
-  '/index.css?v=d6a0ec81dd90',
-  '/index.js?v=8efa8fb3de93',
+  '/index.css?v=1cb60dbbe581',
+  '/index.js?v=4215ffbc18c9',
   '/manifest.json',
   '/icons/notificacao-192.png',
   '/anexos-guia/conteudo.pptx',
@@ -173,6 +174,7 @@ self.addEventListener('notificationclick', event => {
             type: 'abrir-atividade',
             atividadeId,
             salaId,
+            ocorrencia: dados.ocorrencia,
           });
         } else {
           janelaDoSite.postMessage({ type: 'abrir-calendario' });
@@ -202,8 +204,8 @@ self.addEventListener('fetch', event => {
     requisicao.mode === 'navigate' ||
     url.pathname === '/' ||
     url.pathname === '/index.html' ||
-    url.pathname === '/index.css?v=d6a0ec81dd90' ||
-    url.pathname === '/index.js?v=8efa8fb3de93';
+    url.pathname === '/index.css?v=1cb60dbbe581' ||
+    url.pathname === '/index.js?v=4215ffbc18c9';
 
   if (arquivoPrincipal) {
     event.respondWith(
