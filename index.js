@@ -756,20 +756,82 @@ function limparNomeAutor(valor) {
   return valor.normalize('NFC').trim().replace(/\s+/gu, ' ');
 }
 
-function instalarCampoAutor(campo, valorInicial = '') {
-  const entrada = document.getElementById('entrada-' + campo);
+function nomeComFuncao(nome, prefixo = 'Prof.') {
+  return prefixo ? `${prefixo} ${nome}` : nome;
+}
+
+function campoDe(campo) {
+  return `
+    <span class="nome-campo">De:</span>
+    <button class="alternar-funcao editor-cal-btn" type="button" aria-controls="prefixo-${campo}" aria-expanded="false" aria-label="Adicionar cargo">
+      <svg class="icone-menos" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke-linecap="round"><path d="M3.5 12 L20.5 12"/></svg>
+      <svg class="icone-mais" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke-linecap="round"><path d="M3.5 12 L20.5 12"/></svg>
+    </button>
+    <div class="nome-e-funcao">
+      <input id="entrada-${campo}" aria-label="Nome" name="entrada-${campo}" type="text" maxlength="20" placeholder="nome" autocomplete="off">
+      <input id="prefixo-${campo}" class="entrada-funcao" name="prefixo_autor" aria-label="Cargo" type="text" maxlength="20" placeholder="cargo" autocomplete="off" spellcheck="false" enterkeyhint="done" hidden>
+      <div id="visor-${campo}"></div>
+    </div>`;
+}
+
+function funcaoDoCampo(campo) {
+  return limparNomeAutor(document.getElementById('prefixo-' + campo)?.value || '');
+}
+
+// A primeira barra de espaço pode ocultar a sugestão. Guarde-a apenas
+// até a próxima inserção, sem completar o valor ao sair do campo.
+function instalarAtalhosSugestao(campo, obterSugestao) {
+  let pendente;
+  const noFim = () => campo.selectionStart === campo.value.length;
+  function aceitar(evento, sugestao) {
+    if (!sugestao || !evento.cancelable) return;
+    evento.preventDefault();
+    evento.stopPropagation();
+    pendente = null;
+    campo.value = sugestao;
+    campo.dispatchEvent(new Event('input', {bubbles: true}));
+  }
+  campo.addEventListener('beforeinput', evento => {
+    const anterior = pendente;
+    pendente = null;
+    if (evento.isComposing || evento.inputType !== 'insertText' || evento.data !== ' ' || !noFim()) return;
+    if (anterior?.texto === campo.value) {
+      aceitar(evento, obterSugestao() || anterior.sugestao);
+    } else {
+      pendente = {texto: campo.value + ' ', sugestao: obterSugestao()};
+    }
+  });
+  campo.addEventListener('keydown', evento => {
+    if (evento.key === 'Escape') pendente = null;
+    if (evento.key !== 'Tab' || evento.shiftKey || evento.ctrlKey || evento.altKey ||
+        evento.metaKey || evento.isComposing || !noFim()) return;
+    aceitar(evento, obterSugestao());
+  });
+  campo.addEventListener('blur', () => { pendente = null; });
+}
+
+function instalarCampoAutor(campo, item) {
+  const nome = document.getElementById('entrada-' + campo);
+  const funcao = document.getElementById('prefixo-' + campo);
+  const alternar = nome.closest('li').querySelector('.alternar-funcao');
   const visor = document.getElementById('visor-' + campo);
   const chave = nome => nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const digitado = document.createElement('span');
   const cursor = document.createElement('span');
   const dica = document.createElement('span');
+  const funcaoEscolhida = document.createElement('span');
+  const nomeEscolhido = document.createElement('span');
+  funcaoEscolhida.className = 'funcao-escolhida';
+  nomeEscolhido.className = 'nome-escolhido';
   digitado.className = 'texto-digitado';
   cursor.className = 'cursor-falso';
-  entrada.value = valorInicial;
-  entrada.setAttribute('aria-autocomplete', 'inline');
+  nome.value = item?.professor || '';
+  funcao.value = item?.professor ? (item.prefixo_autor ?? 'Prof.') : '';
   visor.setAttribute('aria-hidden', 'true');
-  visor.replaceChildren(digitado, dica);
+  visor.replaceChildren(funcaoEscolhida, digitado, dica, nomeEscolhido);
 
+  let entrada = nome;
+  let funcaoAnterior = '';
   let nomes = [];
   let sugestao = '';
   let dispensada = false;
@@ -780,14 +842,22 @@ function instalarCampoAutor(campo, valorInicial = '') {
   function ajustarTexto() {
     const campo = entrada.parentElement;
     campo.style.removeProperty('--fonte-autor');
-    if (!entrada.value) return;
+    const complemento = entrada === nome ? funcaoEscolhida : nomeEscolhido;
+    if (!entrada.value && !complemento.textContent && !sugestao) {
+      entrada.style.removeProperty('padding-inline');
+      return;
+    }
     const estilo = getComputedStyle(visor);
     const espaco = visor.clientWidth - parseFloat(estilo.paddingLeft) - parseFloat(estilo.paddingRight) - 4;
-    const largura = digitado.scrollWidth + dica.scrollWidth - (cursor.isConnected ? 3 : 0);
+    const largura = complemento.scrollWidth + digitado.scrollWidth + dica.scrollWidth - (cursor.isConnected ? 3 : 0);
     if (espaco > 0 && largura > espaco) {
       const tamanho = Math.max(12, parseFloat(estilo.fontSize) * espaco / largura);
       campo.style.setProperty('--fonte-autor', tamanho + 'px');
     }
+    // Alinha o texto nativo ao trecho editável do visor para posicionar o cursor pelo toque.
+    const antes = parseFloat(estilo.paddingLeft) + funcaoEscolhida.offsetWidth;
+    const depois = parseFloat(estilo.paddingRight) + nomeEscolhido.offsetWidth + (sugestao ? dica.offsetWidth : 0);
+    entrada.style.paddingInline = `${antes}px ${depois}px`;
     if (cursor.isConnected && digitado.scrollWidth > digitado.clientWidth) {
       digitado.scrollLeft = cursor.offsetLeft - digitado.clientWidth / 2;
     }
@@ -795,15 +865,29 @@ function instalarCampoAutor(campo, valorInicial = '') {
 
   function atualizar() {
     const focado = document.activeElement === entrada;
+    const editandoFuncao = entrada === funcao;
     const valor = entrada.value;
     const pos = entrada.selectionStart ?? valor.length;
-    const prefixo = valor.trimStart().replace(/\s+/gu, ' ').normalize('NFC');
-    const busca = chave(prefixo);
-    const completar = focado && busca && !dispensada && pos === valor.length;
-    sugestao = completar ? nomes.find(n => n.chave.startsWith(busca))?.nome || '' : '';
-    const sufixo = sugestao.slice(prefixo.length);
+    const trecho = valor.trimStart().replace(/\s+/gu, ' ').normalize('NFC');
+    const busca = chave(trecho);
+    const completar = focado && !dispensada && pos === valor.length;
+    sugestao = '';
+    if (completar && editandoFuncao) {
+      const autor = nomes.find(n => n.chave === chave(limparNomeAutor(nome.value)));
+      if (autor?.ultimo_prefixo && chave(autor.ultimo_prefixo).startsWith(busca)) sugestao = autor.ultimo_prefixo;
+    } else if (completar && busca) {
+      sugestao = nomes.find(n => n.chave.startsWith(busca))?.nome || '';
+    }
+    const sufixo = sugestao.slice(trecho.length);
     if (!sufixo) sugestao = '';
 
+    const prefixo = funcao.value.trim();
+    funcaoEscolhida.textContent = !editandoFuncao && prefixo ? prefixo + ' ' : '';
+    nomeEscolhido.textContent = editandoFuncao && nome.value ? ' ' + nome.value : '';
+    alternar.classList.toggle('ativo', !!prefixo);
+    const acao = editandoFuncao ? 'Confirmar cargo' : prefixo ? 'Editar cargo: ' + prefixo : 'Adicionar cargo';
+    alternar.title = acao;
+    alternar.setAttribute('aria-label', acao);
     visor.classList.toggle('input-focado', focado);
     if (focado) {
       digitado.replaceChildren(valor.slice(0, pos), cursor, valor.slice(pos));
@@ -811,18 +895,32 @@ function instalarCampoAutor(campo, valorInicial = '') {
       digitado.textContent = valor;
       digitado.scrollLeft = 0;
     }
-    const vazio = !focado && !valor;
+    const vazio = !valor && !sugestao && (!focado || editandoFuncao);
     dica.className = vazio ? 'texto-sugestao texto-placeholder-visor' : 'texto-sugestao';
     dica.textContent = vazio ? entrada.placeholder : sufixo;
     ajustarTexto();
-    if (sugestao) entrada.setAttribute('aria-description', 'Sugestão: ' + sugestao + '. Use a seta para a direita para completar.');
+    if (sugestao) entrada.setAttribute('aria-description', 'Sugestão: ' + sugestao + '. Use Tab ou dois espaços para completar.');
     else entrada.removeAttribute('aria-description');
   }
 
+  function trocarCampo(destino) {
+    const editar = destino === funcao;
+    if (editar) funcaoAnterior = funcao.value;
+    entrada.blur();
+    entrada.hidden = true;
+    entrada = destino;
+    entrada.hidden = false;
+    alternar.setAttribute('aria-expanded', String(editar));
+    atualizar();
+  }
+
+  alternar.addEventListener('click', () => trocarCampo(entrada === nome ? funcao : nome));
+
   // A biblioteca ajuda a digitar, mas nunca é necessária para preencher ou salvar.
-  entrada.addEventListener('focus', async () => {
+  async function consultar() {
     dispensada = false;
     atualizar();
+    if (entrada === funcao && !nome.value) return;
     const atual = new AbortController();
     consulta = atual;
     try {
@@ -830,43 +928,84 @@ function instalarCampoAutor(campo, valorInicial = '') {
       if (!resposta.ok) return;
       const lista = await resposta.json();
       if (atual.signal.aborted || !entrada.isConnected) return;
-      nomes = lista.map(({nome}) => ({nome, chave: chave(nome)}));
+      nomes = lista.map(({nome, ultimo_prefixo}) => ({nome, ultimo_prefixo, chave: chave(nome)}));
       atualizar();
     } catch (erro) {
       if (!atual.signal.aborted) console.warn('Sugestões de nomes indisponíveis.', erro);
     }
-  });
-  entrada.addEventListener('blur', () => {
+  }
+  function sair() {
     consulta?.abort();
     nomes = [];
     entrada.value = limparNomeAutor(entrada.value);
     atualizar();
-  });
-  entrada.addEventListener('input', () => { dispensada = false; atualizar(); });
-  entrada.addEventListener('selectionchange', () => {
-    if (document.activeElement === entrada) atualizar();
-  });
-
-  function aceitar(evento) {
-    if (!sugestao) return;
-    evento.preventDefault();
-    entrada.value = sugestao;
-    entrada.dispatchEvent(new Event('input', {bubbles: true}));
   }
-  dica.addEventListener('pointerdown', evento => {
-    if (evento.button === 0) aceitar(evento);
-  });
-  entrada.addEventListener('keydown', evento => {
-    if (!sugestao || evento.isComposing || evento.shiftKey || evento.ctrlKey || evento.altKey || evento.metaKey) return;
+
+  // O visor desenha o texto. Posiciona o cursor nele antes que o navegador
+  // inicie a seleção nativa por arraste, toque longo ou duplo clique.
+  function posicionarCursor(evento) {
+    if (evento.button !== 0 || !evento.isPrimary) return;
+    evento.preventDefault();
+    let pos = 0;
+    const faixa = document.createRange();
+    for (const trecho of digitado.childNodes) {
+      if (trecho.nodeType !== Node.TEXT_NODE) continue;
+      let indice = 0;
+      for (const letra of trecho.data) {
+        faixa.setStart(trecho, indice);
+        indice += letra.length;
+        faixa.setEnd(trecho, indice);
+        const caixa = faixa.getBoundingClientRect();
+        if (evento.clientX >= caixa.left + caixa.width / 2) pos += letra.length;
+      }
+    }
+    entrada.focus({ preventScroll: true });
+    entrada.setSelectionRange(pos, pos);
+  }
+  function tecla(evento) {
+    if (evento.isComposing) return;
+    if (((evento.ctrlKey || evento.metaKey) && evento.key.toLowerCase() === 'a') ||
+        (evento.shiftKey && /^(Arrow(Left|Right|Up|Down)|Home|End|PageUp|PageDown)$/.test(evento.key))) {
+      evento.preventDefault();
+      return;
+    }
+    if (evento.shiftKey || evento.ctrlKey || evento.altKey || evento.metaKey) return;
+    if (entrada === funcao && ['Escape', 'Enter'].includes(evento.key)) {
+      evento.preventDefault();
+      evento.stopPropagation();
+      if (evento.key === 'Escape') funcao.value = funcaoAnterior;
+      trocarCampo(nome);
+      return;
+    }
+    if (!sugestao) return;
     if (evento.key === 'Escape') {
       evento.preventDefault();
       evento.stopPropagation();
       dispensada = true;
       atualizar();
-    } else if (['Enter', 'Tab', 'ArrowRight'].includes(evento.key)) {
-      aceitar(evento);
+    } else if (evento.key === 'Enter') {
+      evento.preventDefault();
+      entrada.blur();
     }
-  });
+  }
+  for (const input of [nome, funcao]) {
+    input.setAttribute('aria-autocomplete', 'inline');
+    instalarAtalhosSugestao(input, () => sugestao);
+    input.addEventListener('pointerdown', posicionarCursor);
+    input.addEventListener('selectstart', evento => evento.preventDefault());
+    input.addEventListener('focus', consultar);
+    input.addEventListener('blur', sair);
+    input.addEventListener('input', () => { dispensada = false; atualizar(); });
+    input.addEventListener('selectionchange', () => {
+      if (document.activeElement !== input) return;
+      if (input.selectionStart !== input.selectionEnd) {
+        const pos = input.selectionDirection === 'backward' ? input.selectionStart : input.selectionEnd;
+        input.setSelectionRange(pos, pos);
+      }
+      atualizar();
+    });
+    input.addEventListener('keydown', tecla);
+  }
   const tamanho = new ResizeObserver(() => {
     if (entrada.isConnected) ajustarTexto();
     else tamanho.disconnect();
@@ -2679,7 +2818,7 @@ const _POS_INTERVALO = 3;
  * exibe "Primeiro S." (sobrenome abreviado com inicial + ponto).
  * Caso contrário exibe o nome completo.
  */
-function _formatarNomeProfHorario(nome) {
+function _formatarNomeProfHorario(nome, prefixo) {
   if (!nome) return 'aula vaga';
   const partes = nome.trim().split(/\s+/);
   let nomeFormatado;
@@ -2693,7 +2832,14 @@ function _formatarNomeProfHorario(nome) {
       nomeFormatado = nome;
     }
   }
-  return `Prof. ${nomeFormatado}`;
+  return nomeComFuncao(nomeFormatado, prefixo);
+}
+
+function _preencherAutorHorario(span, aula) {
+  span.textContent = _formatarNomeProfHorario(aula?.professor, aula?.prefixo_autor);
+  if (!aula) return;
+  window.areaAtividade.rotularMaterial(span, aula);
+  if (aula.professor) span.title += ' · ' + nomeComFuncao(aula.professor, aula.prefixo_autor);
 }
 
 function _diaUtilHoje() {
@@ -2866,8 +3012,7 @@ async function _carregarDadosMateriais() {
           const aula = aulas.find(a => a.posicao === pos);
           const classeArea = aula ? _areaParaClasse(aula.area) : '';
           span.className = 'aula-span' + (classeArea ? ' ' + classeArea : '');
-          span.textContent = _formatarNomeProfHorario(aula ? aula.professor : null);
-          if (aula) window.areaAtividade.rotularMaterial(span, aula);
+          _preencherAutorHorario(span, aula);
         }
         div.appendChild(span);
       });
@@ -2922,8 +3067,7 @@ function _iniciarCarrosselHorario() {
         const aula = aulas.find(a => a.posicao === pos);
         const classeArea = aula ? _areaParaClasse(aula.area) : '';
         span.className = 'aula-span' + (classeArea ? ' ' + classeArea : '');
-        span.textContent = _formatarNomeProfHorario(aula ? aula.professor : null);
-        if (aula) window.areaAtividade.rotularMaterial(span, aula);
+        _preencherAutorHorario(span, aula);
       }
       div.appendChild(span);
     });
@@ -3009,7 +3153,7 @@ function _iniciarCardDrive() {
 
   drivesGuia.forEach(d => {
     const classeArea = _areaParaClasseDrive(d.area);
-    const nomeProf   = d.professor ? 'Prof. ' + d.professor : '—';
+    const nomeProf   = d.professor ? nomeComFuncao(d.professor, d.prefixo_autor) : '—';
     const areaLabel  = d.nome_area || d.area || '—';
 
     const card = document.createElement('div');
@@ -3038,15 +3182,15 @@ function _iniciarCardDrive() {
         } else if (modoEditorMaterialDrive === 'apagar') {
           modoEditorMaterialDrive = 'nenhum';
           _sincronizarEstadoEditorMaterialUI('drive');
-          _exibirConfirmacaoApagarDrive(d.id, `Prof. ${d.professor || ''} (${areaLabel})`, card);
+          _exibirConfirmacaoApagarDrive(d.id, `${nomeProf} (${areaLabel})`, card);
         } else if (d.link) {
-          _exibirConfirmacaoAcessarDrive(d.link, `Prof. ${d.professor || ''} (${areaLabel})`, d.area, d.cor_area);
+          _exibirConfirmacaoAcessarDrive(d.link, `${nomeProf} (${areaLabel})`, d.area, d.cor_area);
         }
       });
     } else {
       if (d.link) {
         card.style.cursor = 'pointer';
-        card.addEventListener('click', () => _exibirConfirmacaoAcessarDrive(d.link, `Prof. ${d.professor || ''} (${areaLabel})`, d.area, d.cor_area));;
+        card.addEventListener('click', () => _exibirConfirmacaoAcessarDrive(d.link, `${nomeProf} (${areaLabel})`, d.area, d.cor_area));;
       }
     }
 
@@ -4178,14 +4322,15 @@ const _htmlFormulario = `
   <form id="formu" method="post" enctype="multipart/form-data">
     <ul id="lista-campos-formulario">
       <li class="campo-prof">
-        <a class="nome-campo">De:</a>
-        <input id="entrada-professor" aria-label="De" name="entrada-professor" type="text" maxlength="20" placeholder="fulano(a)" autocomplete="off">
-        <div id="visor-professor"></div>
+        ${campoDe('professor')}
       </li>
       <li class="campo-area">
         <a class="nome-campo">Área:</a>
         <div id="painel-area">
-          <input id="texto-materia" type="text" aria-label="Nome da área" autocomplete="off" spellcheck="false" autocapitalize="characters" enterkeyhint="done">
+          <label class="editor-nome-area">
+            <input id="texto-materia" type="text" aria-label="Nome da área" aria-autocomplete="inline" autocomplete="off" spellcheck="false" autocapitalize="characters" enterkeyhint="done">
+            <span class="texto-sugestao" aria-hidden="true"></span>
+          </label>
           <div id="deslizador-container">
             <div id="deslizador-trilha"></div>
             <div id="deslizador-bola"></div>
@@ -4320,7 +4465,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
   // ── Área ──────────────────────────────────────────────
   window.areaAtividade.instalar(document.querySelector('#formu-all .campo-area'), itemEdicao);
 
-  instalarCampoAutor('professor', itemEdicao?.professor);
+  instalarCampoAutor('professor', itemEdicao);
 
   // ── Seletor de tipo ───────────────────────────────────
   window.tiposAtividade.instalar(itemEdicao);
@@ -4496,7 +4641,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
         btnExp.setAttribute('aria-expanded', String(aberta));
         btnExp.setAttribute('aria-label', aberta ? 'Recolher detalhes' : 'Expandir detalhes');
         btnExp.classList.toggle('ativo', aberta);
-        desc.style.display = ativa ? 'block' : 'none';
+        desc.style.display = ativa ? '' : 'none';
         caixa.classList.toggle('tem-arquivos', mostrarArquivos);
         if (!ativa) return;
         atualizarEstadoBotaoAnexo(desc, idx);
@@ -4830,6 +4975,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
         area: window.areaAtividade.nomes[formulario.elements.deslizador.valueAsNumber],
         ...window.areaAtividade.valores(document.getElementById('texto-materia')),
         'entrada-professor': professor,
+        prefixo_autor: funcaoDoCampo('professor'),
         tipo: formulario.elements.tipo.value,
         dia: document.getElementById('dia')?.value ?? '',
         mes: document.getElementById('mes')?.value ?? '',
@@ -4854,6 +5000,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
           nome_area:        fixos.nome_area || null,
           cor_area:         fixos.cor_area || null,
           professor:        fixos['entrada-professor'],
+          prefixo_autor:    fixos.prefixo_autor,
           tipo:             fixos.tipo,
           prioridade:       fixos.prioridade,
           data:             (() => {
@@ -5034,9 +5181,7 @@ const _htmlModalDrive = (semLink = false) => `
             <h2 id="titulo-modal-drive">adicionar drive</h2>
           </li>
           <li class="campo-autor">
-            <a class="nome-campo">De:</a>
-            <input id="entrada-autor" name="entrada-autor" type="text" aria-label="De" maxlength="20" placeholder="fulano(a)" autocomplete="off">
-            <div id="visor-autor"></div>
+            ${campoDe('autor')}
           </li>
           <li class="campo-disciplina">
             <a class="nome-campo">Área:</a>
@@ -5100,7 +5245,7 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
 
   window.areaAtividade.instalar(_modalDriveEl.querySelector('.campo-disciplina'), itemEdicao);
 
-  instalarCampoAutor('autor', itemEdicao?.professor);
+  instalarCampoAutor('autor', itemEdicao);
 
   // ── Preview de link ───────────────────────────────────
   if (!semLink) {
@@ -5180,6 +5325,7 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
       area: window.areaAtividade.nomes[idxArea],
       ...window.areaAtividade.valores(document.getElementById('texto-disciplina')),
       professor: autor,
+      prefixo_autor: funcaoDoCampo('autor'),
       ...(semLink ? {} : { link }),
       ...(window._salaAtual?.id ? { sala_id: window._salaAtual.id } : {}),
     };
@@ -5387,7 +5533,7 @@ function _htmlConteudoManual(abaId) {
             <div class="card-atividade" id="manual-card-preview">
               <div class="tag-tipo" id="manual-preview-tag">selecione</div>
               <div class="card-materia" id="manual-preview-area">MATEMÁTICA</div>
-              <div class="card-prof" id="manual-preview-prof">Prof. —</div>
+              <div class="card-prof" id="manual-preview-prof">—</div>
               <button class="card-titulo" type="button" id="manual-preview-titulo">sem título</button>
               <div class="card-pontos-tipo"><div id="p1"></div><div id="p2"></div><div id="p3"></div><div id="p4"></div></div>
               <div class="card-detalhes"><div class="texto-detalhes" id="manual-preview-detalhes"></div></div>
@@ -5513,7 +5659,7 @@ function _vincularPreviaManual(overlay, signal) {
     // Professor
     const profInput = document.getElementById('entrada-professor');
     const profVal = profInput ? profInput.value.trim() : '';
-    if (profEl) mostrarAutorNoCard(profEl, profVal || 'vazio');
+    if (profEl) mostrarAutorNoCard(profEl, profVal || 'vazio', funcaoDoCampo('professor'));
 
     // Título e Detalhes — lê do bloco ativo (currentIndex)
     const formState = window._formState;
@@ -5755,6 +5901,7 @@ function _abrirModalHorario(diaNum, posicao, aulaExistente) {
       area: window.areaAtividade.nomes[idxArea],
       ...window.areaAtividade.valores(document.getElementById('texto-disciplina')),
       professor: autor,
+      prefixo_autor: funcaoDoCampo('autor'),
       sala_id: window._salaAtual?.id,
     };
 
@@ -5799,8 +5946,7 @@ function _abrirModalHorario(diaNum, posicao, aulaExistente) {
               const aula = aulas.find(a => a.posicao === pos);
               const classeArea = aula ? _areaParaClasseHor(aula.area) : '';
               span.className = 'aula-span' + (classeArea ? ' ' + classeArea : '');
-              span.textContent = _formatarNomeProfHorario(aula ? aula.professor : null);
-              if (aula) window.areaAtividade.rotularMaterial(span, aula);
+              _preencherAutorHorario(span, aula);
             }
             div.appendChild(span);
           });
@@ -6462,10 +6608,10 @@ function observarAnimacoesCard(card) {
   return pontos;
 }
 
-function mostrarAutorNoCard(linha, nome) {
+function mostrarAutorNoCard(linha, nome, prefixo) {
   const autor = document.createElement('span');
   autor.className = 'nome-autor';
-  autor.textContent = 'Prof. ' + (nome || 'Desc.');
+  autor.textContent = nomeComFuncao(nome || 'Desc.', prefixo);
   autor.title = autor.textContent;
   linha.replaceChildren(autor);
 }
@@ -6558,7 +6704,7 @@ function criarCardAtividadeProxima(item) {
     ${htmlAnexos}
   `;
 
-  mostrarAutorNoCard(card.querySelector('.card-prof'), item.professor);
+  mostrarAutorNoCard(card.querySelector('.card-prof'), item.professor, item.prefixo_autor);
   window.areaAtividade.rotular(card,item);
   window.datasAtividade.rotular(card,item,true);
   window.tiposAtividade.rotular(card,item.tipo,!!periodoJiesc(item));
@@ -6992,7 +7138,7 @@ function criarCardAtividadeDia(item) {
     ${htmlAnexos}
   `;
 
-  mostrarAutorNoCard(card.querySelector('.card-prof'), item.professor);
+  mostrarAutorNoCard(card.querySelector('.card-prof'), item.professor, item.prefixo_autor);
   window.areaAtividade.rotular(card,item);
   window.datasAtividade.rotular(card,item);
   window.tiposAtividade.rotular(card,item.tipo);

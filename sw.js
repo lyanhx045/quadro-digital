@@ -1,13 +1,13 @@
-const CACHE = 'quadro-5af7937fd08b';
+const CACHE = 'quadro-1f142981855c';
 
 const ARQUIVOS_OFFLINE = [
   '/recorrencia.js?v=0876d8e292a2',
-  '/periodo.css?v=90bfe91bd122',
+  '/periodo.css?v=596b77bc47f2',
   '/aparencia.css?v=b4355e71d748',
-  '/tipo.css?v=e819b81e29fd',
-  '/aparencia.js?v=e392ea118f91',
-  '/area.js?v=87c9eba3f368',
-  '/tipo.js?v=9815f028135f',
+  '/tipo.css?v=d50320865f76',
+  '/aparencia.js?v=0633ae697508',
+  '/area.js?v=72368f6f22ed',
+  '/tipo.js?v=76f1422e773a',
   '/periodo.js?v=daab716929b6',
   '/chocolate-atividade.js?v=08e60a540ac4',
   '/chocolate-atividade.css?v=ef7a657c571d',
@@ -39,14 +39,14 @@ const ARQUIVOS_OFFLINE = [
   '/minecraft-atividade.css?v=b23870f26a04',
   '/halloween-atividade.css?v=05a13252ba4a',
   '/halloween-atividade.js?v=bb4a90a3fea1',
-  '/navegacao-links.js?v=d2181d5bcb4c',
+  '/navegacao-links.js?v=71917f749fff',
   '/mencoes-atividades.css?v=d35fc8647743',
-  '/mencoes-atividades.js?v=274e79521b93',
+  '/mencoes-atividades.js?v=e1266cee9837',
   '/horario-professores.css?v=92a3724765f9',
   '/horario-professores.js?v=92a3724765f9',
   '/index.html',
-  '/index.css?v=3975d977213e',
-  '/index.js?v=c3d97ac6a507',
+  '/index.css?v=e30b52299e25',
+  '/index.js?v=0b1eb9e966da',
   '/manifest.json',
   '/icons/notificacao-192.png',
   '/anexos-guia/conteudo.pptx',
@@ -204,8 +204,8 @@ self.addEventListener('fetch', event => {
     requisicao.mode === 'navigate' ||
     url.pathname === '/' ||
     url.pathname === '/index.html' ||
-    url.pathname === '/index.css?v=3975d977213e' ||
-    url.pathname === '/index.js?v=c3d97ac6a507';
+    url.pathname === '/index.css?v=e30b52299e25' ||
+    url.pathname === '/index.js?v=0b1eb9e966da';
 
   if (arquivoPrincipal) {
     event.respondWith(

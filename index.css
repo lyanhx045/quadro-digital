@@ -19,6 +19,8 @@
   /* ----- Dimensões ----- */
   --valor-vh: calc(7.1px * (0.8 + 0.2 * var(--escala-altura-interface)));
   --width-li: 350px;
+  --altura-entrada-form: calc(4.75 * var(--valor-vh));
+  --espaco-botao-form: calc(.95 * var(--valor-vh));
   --h-material: 115px;
   --gap-material: calc(1.75 * var(--valor-vh));
   --step-material: calc(var(--h-material) + var(--gap-material));
@@ -677,6 +679,19 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
 
 .icone-senha.senha-aberta .icone-mais {
   transform: rotate(0deg);
+}
+
+.alternar-funcao .icone-menos {
+  transform: rotate(0deg);
+}
+
+.alternar-funcao[aria-expanded="true"] .icone-menos {
+  transform: rotate(180deg);
+}
+
+/* O traço vertical parte de 90° e percorre mais 270°. */
+.alternar-funcao[aria-expanded="true"] .icone-mais {
+  transform: rotate(360deg);
 }
 
 .user-t:has(.login-erro) input{
@@ -1617,6 +1632,13 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
   line-height: 1.25;
 }
 
+.card-prof > .nome-autor {
+  color: inherit;
+  line-height: inherit;
+  overflow: clip;
+  overflow-clip-margin: 0.25em;
+}
+
 /* Mensagem vazia */
 .mensagem-vazia {
   color: rgb(var(--cor-letra-apagada));
@@ -2252,8 +2274,11 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
 
 
 /* ===== CAMPO: PROFESSOR ===== */
-.campo-prof {
+.campo-prof, .campo-autor {
   height: calc(6.5 * var(--valor-vh));
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 #ghost-professor {
@@ -2321,7 +2346,7 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
   white-space: pre;
 }
 
-#entrada-professor {
+#entrada-professor, .entrada-funcao {
   width: calc(var(--width-li) * 0.75);
   position: relative;
   height: calc(5 * var(--valor-vh));
@@ -2340,12 +2365,8 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
   -ms-user-select: none;
 }
 
-#entrada-professor::selection,
-#entrada-professor::-moz-selection {
-  background: transparent;
-}
-
 #entrada-professor::placeholder,
+.entrada-funcao::placeholder,
 #entrada-autor::placeholder {
   opacity: 0;
 }
@@ -2609,7 +2630,8 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
   transition: color 0.275s ease;
 }
 
-#container-prioridade:has(#prioridade-baixa:checked) > label[for="prioridade-baixa"] {
+#container-prioridade:has(#prioridade-baixa:checked) > label[for="prioridade-baixa"],
+.nome-e-funcao .funcao-escolhida {
   background: rgb(var(--cor-principal-claro));
   -webkit-background-clip: text;
   background-clip: text;
@@ -2619,7 +2641,8 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
     -1.5px 2px 2px rgba(var(--cor-relevo-claro), 0.25);
 }
 
-#container-prioridade:has(#prioridade-alta:checked) > label[for="prioridade-alta"] {
+#container-prioridade:has(#prioridade-alta:checked) > label[for="prioridade-alta"],
+.nome-e-funcao .nome-escolhido {
   background: rgb(var(--cor-principal-escuro));
   -webkit-background-clip: text;
   background-clip: text;
@@ -2697,7 +2720,7 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
 .entrada-data {
   width: calc(var(--width-li) * 0.75);
   position: relative;
-  height: calc(4.75 * var(--valor-vh));
+  height: var(--altura-entrada-form);
   border-radius: 20.5px;
   background: rgba(var(--cor-letra-apagada), 0.075);
   box-shadow:
@@ -2777,12 +2800,22 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
   z-index: 9;
 }
 
+/* Reserva o espaço dos botões de De e Data, inclusive ao expandir o editor. */
+.bloco-descricao::before {
+  content: "";
+  flex: 0 0 var(--altura-entrada-form);
+  margin-right: var(--espaco-botao-form);
+}
+
+.mais-descricao .bloco-descricao .nome-campo {
+  font-size: min(95%, calc(.044 * var(--width-li)));
+}
+
 #entrada-titulo {
-  position: absolute;
-  top: var(--valor-vh);
-  right: var(--valor-vh);
-  height: calc(4.75 * var(--valor-vh));
-  width: calc(100% - 125px);
+  align-self: flex-start;
+  flex: 1 1 0%;
+  min-width: 0;
+  height: var(--altura-entrada-form);
   border-radius: 20.5px;
   background: rgba(var(--cor-letra-apagada), 0.075);
   box-shadow:
@@ -4990,10 +5023,6 @@ li.erro-envio #entrada-link + .preview-link {
 /* ============================================================
    CAMPO: AUTOR (AUTOCOMPLETE)
    ============================================================ */
-.campo-autor {
-  height: calc(6.5 * var(--valor-vh));
-}
-
 #visor-autor {
   width: calc(var(--width-li) * 0.75);
   height: calc(4.75 * var(--valor-vh));
@@ -5053,9 +5082,10 @@ li.erro-envio #entrada-link + .preview-link {
   -ms-user-select: none;
 }
 
-#entrada-autor::selection,
-#entrada-autor::-moz-selection {
+.nome-e-funcao input::selection {
   background: transparent;
+  color: transparent;
+  text-shadow: none;
 }
 
 /* Placeholder exibido dentro do visor quando o campo está vazio */
@@ -5888,21 +5918,50 @@ li.erro-envio #entrada-link + .preview-link {
 }
 
 /* ── Autocomplete — visor acima do input ── */
-#visor-professor,
-#visor-autor {
+.nome-e-funcao {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 0;
+  height: var(--altura-entrada-form);
+}
+
+.nome-e-funcao :is(#visor-professor, #visor-autor) {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: none;
   z-index: 4;
   padding-inline: var(--valor-vh);
   box-sizing: border-box;
 }
 
-#entrada-professor, #entrada-autor {
+.nome-e-funcao :is(#entrada-professor, #entrada-autor, .entrada-funcao) {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
   font-size: var(--fonte-autor, 105%);
   transition-property: color, background-color, box-shadow;
 }
 
-:is(#visor-professor, #visor-autor) :is(.texto-digitado, .texto-sugestao) {
+:is(#visor-professor, #visor-autor) :is(.texto-digitado, .texto-sugestao, .funcao-escolhida, .nome-escolhido) {
   font-size: var(--fonte-autor, 1em);
   transition-property: color, text-shadow, background-color;
+}
+
+.nome-e-funcao :is(.funcao-escolhida, .nome-escolhido) {
+  flex-shrink: 3;
+  min-width: 0;
+  overflow: clip;
+  overflow-clip-margin: .25em;
+  text-overflow: ellipsis;
+}
+
+#visor-professor :is(.funcao-escolhida, .nome-escolhido) { transform: translateY(5%); }
+#visor-autor :is(.funcao-escolhida, .nome-escolhido) { transform: translateY(.5px); }
+
+.entrada-funcao:not([hidden]) + .input-focado .texto-placeholder-visor {
+  display: inline;
 }
 
 :is(#visor-professor, #visor-autor) .cursor-falso {
@@ -5910,7 +5969,8 @@ li.erro-envio #entrada-link + .preview-link {
 }
 
 :is(#visor-professor, #visor-autor) .texto-digitado {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5920,12 +5980,11 @@ li.erro-envio #entrada-link + .preview-link {
   text-overflow: clip;
 }
 
-:is(#visor-professor, #visor-autor).input-focado .texto-sugestao:not(:empty) {
+:is(#visor-professor, #visor-autor).input-focado .texto-sugestao:not(:empty,.texto-placeholder-visor) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  pointer-events: auto;
-  cursor: pointer;
+  pointer-events: none;
 }
 
 /* ── Drive cards editáveis (admin) ── */
@@ -7645,6 +7704,16 @@ body:has(#guia-sala) #modal-manual-overlay .manual-config-item-notificacoes {
 /* Intensidade equivalente ao halo de 5px / 50% dos demais conhecimentos. */
 .aula-span.aula-integrado { text-shadow:-1.5px 2px 2px rgba(var(--cor-relevo-material), .4); }
 .aula-span.aula-integrado::before { filter:blur(2.5px); opacity:.5; text-shadow:none; }
+
+/* O texto e o brilho do Integrado precisam caber na mesma coluna. */
+.coluna-aulas .aula-span,
+.coluna-aulas .aula-span.aula-integrado::before {
+  display: block;
+  line-height: 35px;
+  max-width: 100%;
+  overflow: clip;
+  text-overflow: ellipsis;
+}
 /* Mesma entrada das atividades próximas após a montagem dos drives. */
 #lista-drives > .card-drive { animation:fadeIn .6s ease; }
 #modal-manual-overlay > .modal-manual { position:fixed; translate:-50% -50%; }

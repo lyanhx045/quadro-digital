@@ -90,7 +90,7 @@
       card?.scrollIntoView({block:'nearest'});
      }
     }
-   }else if(base==='drives'&&sufixo){await carregarDrives();const item=_drives.find(d=>String(d.id)===sufixo);if(item)_exibirConfirmacaoAcessarDrive(item.link,'Prof. '+item.professor+' ('+(item.nome_area||item.area)+')',item.area,item.cor_area);}
+   }else if(base==='drives'&&sufixo){await carregarDrives();const item=_drives.find(d=>String(d.id)===sufixo);if(item)_exibirConfirmacaoAcessarDrive(item.link,nomeComFuncao(item.professor,item.prefixo_autor)+' ('+(item.nome_area||item.area)+')',item.area,item.cor_area);}
    else if(base==='plataformas'&&sufixo){const portais={'portal-1':['https://www.sesieducacao.com.br/publico/index.php','Portal SESI Educação'],'portal-2':['https://sesigoias.com.br/portal-aluno/','Portal do Estudante']};if(portais[sufixo])_exibirConfirmacaoAcessarPlataforma(...portais[sufixo]);}
    if(manual && base==='calendario') {
      await carregamentoCalendario;

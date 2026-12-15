@@ -55,7 +55,7 @@
  };
  document.addEventListener('click',e=>{
   const botao=e.target.closest('.mencao-acesso');if(!botao)return;e.preventDefault();e.stopPropagation();
-  if(botao.dataset.mencaoTipo==='drive'){const drive=drives().find(d=>String(d.id)===botao.dataset.mencaoId);if(drive)_exibirConfirmacaoAcessarDrive(drive.link,`Prof. ${drive.professor} (${drive.nome_area||drive.area})`,drive.area,drive.cor_area);else botao.title='Este drive não está mais disponível';}
+  if(botao.dataset.mencaoTipo==='drive'){const drive=drives().find(d=>String(d.id)===botao.dataset.mencaoId);if(drive)_exibirConfirmacaoAcessarDrive(drive.link,`${nomeComFuncao(drive.professor,drive.prefixo_autor)} (${drive.nome_area||drive.area})`,drive.area,drive.cor_area);else botao.title='Este drive não está mais disponível';}
   else {const portal=portais.find(p=>p.id===botao.dataset.mencaoId);if(portal)_exibirConfirmacaoAcessarPlataforma(portal.url,portal.nome);}
  },true);
  const menu=document.createElement('div');menu.className='menu-mencoes ativo';menu.hidden=true;menu.setAttribute('role','listbox');menu.setAttribute('aria-label','Mencionar acesso');document.body.append(menu);
@@ -63,12 +63,12 @@
  const normal=v=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  let fechamentoMenu;
  function fechar(){campo?.setAttribute('aria-expanded','false');if(menu.hidden)return;menu.classList.add('saindo','estado-fechando');clearTimeout(fechamentoMenu);fechamentoMenu=setTimeout(()=>{menu.hidden=true;menu.classList.remove('saindo','estado-fechando');},250);}
- function escolher(i){const opcao=opcoes[i];if(!campo||!opcao)return;const token=registrar(opcao.tipo,opcao.id,opcao.nome);campo.setRangeText(token,inicio,fim,'end');campo.dispatchEvent(new Event('input',{bubbles:true}));fechar();campo.focus();}
+ function escolher(i){const opcao=opcoes[i];if(!campo||!opcao)return;const token=registrar(opcao.tipo,opcao.id,opcao.nome.replace(/[\[\]]/g,''));campo.setRangeText(token,inicio,fim,'end');campo.dispatchEvent(new Event('input',{bubbles:true}));fechar();campo.focus();}
  function mostrar(input){
   if(window._salaAtual?.id&&salaDrivesCarregada!==window._salaAtual.id&&!carregamentoDrives){const salaId=window._salaAtual.id;carregamentoDrives=carregarDrives().then(()=>{salaDrivesCarregada=salaId;if(document.activeElement===input)mostrar(input);}).finally(()=>carregamentoDrives=null);}
   campo=input;const pos=input.selectionStart,texto=input.value.slice(0,pos),m=texto.match(/@([a-z]+)(?:\s+([^@\n\[\]]*))?$/i);if(!m||!['drive','plataforma'].some(tipo=>tipo.startsWith(m[1].toLowerCase()))){fechar();return;}
   inicio=pos-m[0].length;fim=pos;const tipo=m[1].toLowerCase().startsWith('d')?'drive':'plataforma',busca=normal(m[2]||'');
-  opcoes=(tipo==='drive'?drives().map(d=>({id:String(d.id),nome:`Prof. ${d.professor}`,tipo})):portais.map(p=>({...p,tipo}))).filter(p=>normal(p.nome).includes(busca));
+  opcoes=(tipo==='drive'?drives().map(d=>({id:String(d.id),nome:nomeComFuncao(d.professor,d.prefixo_autor),tipo})):portais.map(p=>({...p,tipo}))).filter(p=>normal(p.nome).includes(busca));
   clearTimeout(fechamentoMenu);menu.classList.remove('saindo','estado-fechando');menu.replaceChildren();selecionado=0;
   if(!opcoes.length){const aviso=document.createElement('div');aviso.textContent='Nenhum acesso encontrado';menu.append(aviso);}
   opcoes.forEach((p,i)=>{

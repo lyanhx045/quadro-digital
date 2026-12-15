@@ -30,6 +30,83 @@
     return {nome_area: campo?.dataset.nomeArea || '', cor_area: campo?.dataset.corArea || ''};
   }
 
+  function criarBuscaAreas(atividades) {
+    const usos = new Map();
+    const sala = Number(window._salaAtual?.id);
+    for (const item of atividades) {
+      if (Number(item.sala_id) !== sala || item.rascunho || String(item.id).startsWith('guia-')) continue;
+      const nome = maiusculas(item.nome_area?.trim() || item.area || '').trim().replace(/\s+/g, ' ').normalize('NFC');
+      if (!nome) continue;
+      const chave = normalizarTexto(nome);
+      const area = usos.get(chave) || {nome, chave, total: 0};
+      area.total++;
+      usos.set(chave, area);
+    }
+    const opcoes = [...usos.values()].sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome, 'pt-BR'));
+    // Um nome já completo tem precedência sobre outros que começam com ele.
+    return busca => usos.has(busca) ? '' : opcoes.find(area => area.chave.startsWith(busca))?.nome;
+  }
+
+  function sugerirArea(campo) {
+    const editor = campo.parentElement;
+    const dica = editor.querySelector('.texto-sugestao');
+    let dados, buscar, sugestao = '', digitando = false;
+
+    function limpar() {
+      if (!sugestao) return;
+      sugestao = '';
+      dica.textContent = '';
+      editor.removeAttribute('data-trecho');
+      editor.style.removeProperty('--letras-area');
+      campo.removeAttribute('aria-description');
+    }
+    function atualizar() {
+      const valor = campo.value;
+      if (!digitando || !valor.trim() || document.activeElement !== campo || campo.selectionStart !== valor.length) {
+        limpar();
+        return;
+      }
+      if (dados !== todosDados) {
+        dados = todosDados;
+        buscar = criarBuscaAreas(dados);
+      } else if (editor.dataset.trecho === valor) return;
+      const trecho = valor.trimStart().replace(/\s+/g, ' ').normalize('NFC');
+      const busca = normalizarTexto(trecho) + (trecho.endsWith(' ') ? ' ' : '');
+      const nome = busca && buscar(busca);
+      if (!nome) {
+        limpar();
+        return;
+      }
+      sugestao = nome;
+      dica.textContent = sugestao.slice(trecho.length);
+      editor.dataset.trecho = valor;
+      editor.style.setProperty('--letras-area', valor.length + dica.textContent.length);
+      campo.setAttribute('aria-description', 'Sugestão: ' + sugestao + '. Use Tab ou dois espaços para completar.');
+      // Ao estreitar o campo, mantenha o cursor junto ao início da sugestão.
+      campo.scrollLeft = campo.scrollWidth;
+    }
+    instalarAtalhosSugestao(campo, () => sugestao);
+    campo.addEventListener('blur', () => {
+      digitando = false;
+      limpar();
+    });
+    campo.addEventListener('input', e => {
+      digitando = !e.isComposing;
+      atualizar();
+    });
+    campo.addEventListener('compositionend', () => { digitando = true; atualizar(); });
+    campo.addEventListener('selectionchange', atualizar);
+    campo.addEventListener('keydown', e => {
+      if (!sugestao || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        digitando = false;
+        limpar();
+      }
+    });
+  }
+
   function editarNome(campo, aoEditar) {
     function atualizar() {
       const texto = campo.value;
@@ -173,8 +250,9 @@
       mostrar(anterior);
     });
     editarNome(campo, nome => { campo.dataset.nomeArea = nome === padrao() ? '' : nome; });
+    if (!material) sugerirArea(campo);
     campo.addEventListener('keydown', e => {
-      if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+      if (e.defaultPrevented || e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
       e.preventDefault();
       e.stopPropagation();
       if (e.key === 'Escape') mostrar(anterior);

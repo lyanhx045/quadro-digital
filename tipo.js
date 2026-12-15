@@ -5,6 +5,7 @@ window.tiposAtividade = (() => {
   const proprios=new Map();
   const limpar=nome=>nome.trim().replace(/\s+/g,' ').normalize('NFC');
   const chaveNome=nome=>normalizarTexto(limpar(nome));
+  const nomeCurto=tipo=>tipo.nome_curto || tipo.nome;
   const chaves=()=>[...padrao,...proprios.keys()];
   const porQuantidade=totais=>chaves().sort((a,b)=>totais[b]-totais[a]);
   let turma, estilos, fecharAnterior, atualizarFormulario;
@@ -86,7 +87,8 @@ window.tiposAtividade = (() => {
   }
   function tipoValido(tipo) {
     return tipo && /^tp-[0-9a-f]{16}$/.test(tipo.id) && typeof tipo.nome === 'string' &&
-      limpar(tipo.nome) && /^#[a-f0-9]{6}$/i.test(tipo.cor);
+      limpar(tipo.nome) && /^#[a-f0-9]{6}$/i.test(tipo.cor) &&
+      (tipo.nome_curto == null || (typeof tipo.nome_curto === 'string' && !!limpar(tipo.nome_curto)));
   }
   function lerCatalogo(tipos) {
     turma = window._salaAtual?.id;
@@ -96,7 +98,7 @@ window.tiposAtividade = (() => {
     atualizarFormulario?.();
   }
 
-  async function salvarTipo(anterior, nome, cor, dlg) {
+  async function salvarTipo(anterior, nomes, cor, dlg) {
     const sala_id = window._salaAtual?.id;
     const rota = '/api/tipos-atividade' + (anterior ? '/' + anterior.id : '');
     const aviso = dlg.querySelector('#tipo-aviso');
@@ -105,7 +107,7 @@ window.tiposAtividade = (() => {
       const resposta = await fetch(rota, {
         method: anterior ? 'PUT' : 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({sala_id, nome, cor}),
+        body: JSON.stringify({sala_id, ...nomes, cor}),
         signal: AbortSignal.timeout(20000),
       });
       const tipo = await resposta.json();
@@ -128,47 +130,62 @@ window.tiposAtividade = (() => {
   }
 
   function editarTipo(origem,existentes,anterior,aoSalvar) {
-    const nomes=new Set(['selecione','criar tipo',...padrao,...existentes.map(chaveNome)]);
-    const nome=dlg=>limpar(dlg.querySelector('#tipo-nome').value);
+    const reservados=new Set(['selecione','criar tipo',...padrao,...existentes.map(chaveNome)]);
+    const nomes=dlg=>({
+      nome:limpar(dlg.querySelector('#tipo-nome').value),
+      nome_curto:limpar(dlg.querySelector('#tipo-nome-curto').value),
+    });
     const tema=getComputedStyle(origem).getPropertyValue('--cor-principal-claro');
     const usos=anterior ? contarUsos()[anterior.id] : 0;
     const avisoUso=usos ? 'Atualiza '+usos+(usos===1?' atividade.':' atividades.') : '';
     window.corPersonalizada.escolherTipo(origem,{
       titulo:anterior ? 'Editar tipo' : 'Criar tipo',
       inicial:anterior ? window.corPersonalizada.canais(anterior.cor) : tema.split(',').map(Number),
-      antes:'<div class="tipo-entrada"><input id="tipo-nome" type="text" aria-label="Nome do tipo" placeholder="Nome do tipo" autocomplete="off" enterkeyhint="done" aria-describedby="tipo-aviso">'+
+      antes:'<div class="tipo-entrada">'+
+        '<input id="tipo-nome" type="text" maxlength="20" required aria-label="Categoria" placeholder="Categoria" autocomplete="off" enterkeyhint="next" aria-describedby="tipo-aviso">'+
+        '<input id="tipo-nome-curto" type="text" maxlength="8" required aria-label="Tag" placeholder="Tag" autocomplete="off" enterkeyhint="done" aria-describedby="tipo-aviso">'+
         '<span id="tipo-aviso" role="status"></span></div>',
       preparar(dlg,validar) {
+        const entrada=dlg.querySelector('.tipo-entrada');
         const campo=dlg.querySelector('#tipo-nome');
+        const curto=dlg.querySelector('#tipo-nome-curto');
         const confirmar=dlg.querySelector('.dt-aplicar');
         campo.value=anterior?.nome ?? '';
+        curto.value=anterior ? nomeCurto(anterior) : '';
         confirmar.textContent=anterior ? 'Salvar' : 'Criar';
-        campo.addEventListener('input',validar);
-        campo.addEventListener('keydown',e=>{
-          if (e.key==='Enter' && !e.isComposing) {
-            e.preventDefault();
-            confirmar.click();
-          }
+        entrada.addEventListener('input',validar);
+        entrada.addEventListener('keydown',e=>{
+          if (e.key!=='Enter' || e.isComposing) return;
+          e.preventDefault();
+          if (e.target===campo) curto.focus();
+          else confirmar.click();
         });
       },
       validar(dlg) {
         const campo=dlg.querySelector('#tipo-nome'),aviso=dlg.querySelector('#tipo-aviso');
-        const texto=nome(dlg);
-        const mensagem=nomes.has(chaveNome(texto)) ? 'Esse nome já está em uso.' :
-          (campo.value && !texto ? 'Digite o nome do tipo.' : '');
-        const orientacao=mensagem || avisoUso;
+        const curto=dlg.querySelector('#tipo-nome-curto');
+        const {nome,nome_curto}=nomes(dlg);
+        // Valores de tipos antigos, preenchidos via JavaScript, podem exceder maxlength.
+        const erroNome=nome.length>campo.maxLength ? 'A categoria aceita até 20 caracteres.' :
+          reservados.has(chaveNome(nome)) ? 'Essa categoria já está em uso.' :
+          (campo.value && !nome ? 'Digite a categoria.' : '');
+        const erroCurto=nome_curto.length>curto.maxLength ? 'A tag aceita até 8 caracteres.' :
+          (curto.value && !nome_curto ? 'Digite a tag.' : '');
+        const orientacao=erroNome || erroCurto || avisoUso;
         if (aviso.textContent!==orientacao) aviso.textContent=orientacao;
-        campo.setAttribute('aria-invalid',String(Boolean(mensagem)));
-        return Boolean(texto) && !mensagem;
+        campo.setAttribute('aria-invalid',String(Boolean(erroNome)));
+        curto.setAttribute('aria-invalid',String(Boolean(erroCurto)));
+        return Boolean(nome && nome_curto && !erroNome && !erroCurto);
       },
       visualizar([cor],dlg) {
-        const {suave,tinta,brilho}=tons(cor);
-        dlg.style.setProperty('--tipo-fundo',suave);
-        dlg.style.setProperty('--tipo-letra',tinta);
+        const {escuro,suave,tinta,brilho}=tons(cor);
+        dlg.style.setProperty('--tipo-escuro',escuro);
+        dlg.style.setProperty('--tipo-claro',suave);
+        dlg.style.setProperty('--tipo-tinta',tinta);
         dlg.style.setProperty('--brilho-tipo',brilho);
       },
       async aplicar([cor],dlg) {
-        const tipo = await salvarTipo(anterior,nome(dlg),cor,dlg);
+        const tipo = await salvarTipo(anterior,nomes(dlg),cor,dlg);
         if (!tipo) return false;
         aoSalvar(tipo);
         return true;
@@ -404,9 +421,9 @@ window.tiposAtividade = (() => {
       etiqueta.removeAttribute('aria-label');
       return;
     }
-    if (mostrarNome) etiqueta.textContent=tipo.nome;
+    if (mostrarNome) etiqueta.textContent=nomeCurto(tipo);
     etiqueta.title=tipo.nome;
-    etiqueta.setAttribute('aria-label',mostrarNome ? tipo.nome : tipo.nome+', '+etiqueta.textContent);
+    etiqueta.setAttribute('aria-label',etiqueta.textContent===tipo.nome ? tipo.nome : tipo.nome+', '+etiqueta.textContent);
   }
   function atualizarManual(root,contagem) {
     const painel=root.querySelector('.painel-manual-calendario');
@@ -417,10 +434,12 @@ window.tiposAtividade = (() => {
     const linhas=ordem.map(id=>{
       let linha=existentes.get('manual-'+id);
       if (!linha) {
-        const {nome}=proprios.get(id);
         linha=existentes.get('manual-evento').cloneNode(true);
         linha.id='manual-'+id;
         linha.style.setProperty('--cor-manual-tipo','var(--cor-'+id+')');
+      }
+      const nome=proprios.get(id)?.nome;
+      if (nome && linha.title!==nome) {
         linha.querySelector('.t-nome-tipo-manual').textContent=nome;
         linha.title=nome;
       }

@@ -27,7 +27,7 @@ window.corPersonalizada = (() => {
   const desvio = v => Math.ceil(v / 8);
   const maisClaro = v => v + desvio(v);
   const maisEscuro = v => v - desvio(v);
-  // A área usa a cor diretamente. No tema, o limite vale para o mais claro dos dois tons.
+  // Tema e tipo compartilham a faixa que limita o mais claro dos dois tons do tema.
   const limitesTema = {min:115, max:204, luminancia:.25, projetar:maisClaro};
   // Os tons escolhidos separadamente já são as cores finais, sem desvio adicional.
   const limitesDupla = {...limitesTema, min:maisEscuro(limitesTema.min), projetar:v => v};
@@ -440,7 +440,7 @@ window.corPersonalizada = (() => {
       escolher(origem, {...opcoes, chavePainel:'area', titulo:'Área extra', faixa:limitesArea});
     },
     escolherTipo(origem, opcoes) {
-      escolher(origem, {...opcoes, chavePainel:'tipo', faixa:limitesArea});
+      escolher(origem, {...opcoes, chavePainel:'tipo', faixa:limitesTema});
     },
     nome: tom => tom === 'cinza' && salvo ? 'personalizado' : tom,
     favicon: (tom, padrao) => tom === 'cinza' && salvo ? [...tons,...tons] : padrao

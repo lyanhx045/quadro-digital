@@ -130,9 +130,23 @@
 #tipo-criar:active { transform:scale(.96); }
 #lista-opcoes :focus-visible { outline-offset:-2px; outline:2px solid rgb(var(--cor-principal-claro)); }
 
-/* O campo de nome antecipa o resultado no formulário. */
-#tipo-modal .tipo-entrada { margin-bottom:calc(var(--dt-espaco) + 4px); }
+/* A categoria mostra o tom escuro do tipo e a tag mostra o claro. */
+#tipo-modal .tipo-entrada {
+  display:flex;
+  flex-direction:column;
+  margin-bottom:calc(var(--dt-espaco) + 4px);
+}
 #tipo-modal #tipo-nome {
+  --tipo-fundo:var(--tipo-escuro);
+  --tipo-letra:var(--tipo-claro);
+}
+#tipo-modal #tipo-nome-curto {
+  --tipo-fundo:var(--tipo-claro);
+  --tipo-letra:var(--tipo-tinta);
+  margin-top:var(--dt-espaco);
+}
+#tipo-modal .tipo-entrada input {
+  box-sizing:border-box;
   padding-inline: 14px;
   font-size: 16px;
   background: rgb(var(--tipo-fundo));
@@ -140,9 +154,9 @@
   caret-color: currentColor;
   box-shadow: 0 0 7.5px rgb(var(--brilho-tipo));
 }
-#tipo-modal #tipo-nome::placeholder { color:inherit; font-size:inherit; opacity:.8; }
-#tipo-modal #tipo-nome:focus { outline-color:rgba(var(--tipo-letra),.5); }
-#tipo-modal #tipo-nome[aria-invalid="true"] { outline-color:rgb(var(--cor-prova)); }
+#tipo-modal .tipo-entrada input::placeholder { color:inherit; font-size:inherit; opacity:.8; }
+#tipo-modal .tipo-entrada input:focus { outline-color:rgba(var(--tipo-letra),.5); }
+#tipo-modal .tipo-entrada input[aria-invalid="true"] { outline-color:rgb(var(--cor-prova)); }
 #tipo-aviso:not(:empty) {
   display:block;
   margin-top:7px;
@@ -150,7 +164,7 @@
   font-size:13px;
   color:rgb(var(--cor-letra-apagada));
 }
-#tipo-nome[aria-invalid="true"] + #tipo-aviso { color:rgb(var(--cor-prova)); }
+.tipo-entrada [aria-invalid="true"] ~ #tipo-aviso { color:rgb(var(--cor-prova)); }
 #tipo-modal .dt-rodape { grid-template-columns: minmax(0,1fr); }
 #tipo-modal .cor-amostra input { padding-inline:calc(var(--lado) + 3px); }
 
