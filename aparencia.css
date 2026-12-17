@@ -128,6 +128,7 @@
 /* Um campo aberto e três amostras. As colunas mantêm a ordem durante a troca. */
 #area-modal .dt-rodape {
   --intervalo: min(10px,3cqi);
+  --cor-amostra-vazia: rgba(var(--cor-letra-apagada),.48);
   --aberto: calc(100% - 3 * (var(--lado) + var(--intervalo)));
   column-gap: var(--intervalo);
   grid-template-columns: var(--aberto) var(--lado) var(--lado) var(--lado);
@@ -165,7 +166,24 @@
 }
 #area-modal .cor-vazia::before {
   background: transparent;
-  box-shadow: inset 0 0 0 2px rgba(var(--cor-letra-apagada),.48);
+  box-shadow: inset 0 0 0 2px var(--cor-amostra-vazia);
+}
+#area-modal .cor-alvo::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: calc(var(--diametro-amostra) - 3px);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--cor-amostra-vazia);
+  pointer-events: none;
+  opacity: 0;
+  transform: rotate(45deg) scaleX(0);
+}
+#area-modal .cor-vazia .cor-alvo[aria-expanded="false"]::before {
+  opacity: 1;
+  transform: rotate(45deg) scaleX(1);
 }
 :is(#cor-modal,#area-modal,#tipo-modal) .cor-alvo {
   position: absolute;
@@ -195,6 +213,7 @@
   transform: scale(1);
 }
 @media (prefers-reduced-motion: no-preference) {
+  #area-modal .cor-alvo::before { transition: opacity .14s, transform .18s; }
   :is(#cor-modal,#area-modal,#tipo-modal) .cor-alvo .icone-fechar { transition: opacity .14s, transform .18s; }
 }
 :is(#cor-modal,#area-modal,#tipo-modal) .cor-amostra input {

@@ -176,7 +176,7 @@ const AREAS_ANTIGAS = ['MATEMÁTICA', 'ITINERÁRIO', 'LINGUAGENS', 'HUMANAS', 'N
 const TIPOS_GERAIS = new Set(['Tarefa', 'Projeto', 'Teste', 'Prova', 'Evento']);
 const TIPO_TURMA = /^tp-[0-9a-f]{16}$/;
 const COR_HEX = /^#[0-9a-f]{6}$/i;
-const CAMPOS_TIPO = 'id, nome, nome_curto, cor';
+const CAMPOS_TIPO = 'id, tipo_base, nome, nome_curto, cor';
 const CAMPOS_AVISO = 'id, area, nome_area, tipo, tipos_atividade(nome,nome_curto), data, data_fim, prioridade, local, descricao_titulo, descricao_detalhes, sala_id';
 
 function responderJson(res, status, objeto) {
@@ -301,37 +301,51 @@ async function camposAutor(campos, parcial = false) {
   throw new Error('Informe um nome no campo De.');
 }
 
+// As atividades mantêm seus identificadores, inclusive antes da primeira edição.
+function tipoParaCliente({id, tipo_base, ...campos}) {
+  return {id: tipo_base || id, ...campos};
+}
+
 async function salvarTipoTurma(req, res, id) {
   try {
     const campos = await lerCorpoJson(req);
     const sala_id = salaAutorizada(req, campos.sala_id);
     if (!sala_id) return responderJson(res, 403, {error: 'Turma não autorizada.'});
+    const inicial = TIPOS_GERAIS.has(id);
+    if (id != null && !inicial && !TIPO_TURMA.test(id)) return responderJson(res, 400, {error: 'Tipo inválido.'});
     const limparNome = valor => typeof valor === 'string' ? valor.trim().replace(/\s+/g, ' ').normalize('NFC') : '';
     const nome = limparNome(campos.nome);
     const nome_curto = limparNome(campos.nome_curto);
     const cor = typeof campos.cor === 'string' ? campos.cor.toUpperCase() : '';
     const reservado = nome.toLocaleLowerCase('pt-BR');
     if (['selecione', 'criar tipo'].includes(reservado) ||
-        [...TIPOS_GERAIS].some(tipo => tipo.toLowerCase() === reservado)) {
+        [...TIPOS_GERAIS].some(tipo => tipo !== id && tipo.toLowerCase() === reservado)) {
       return responderJson(res, 409, {error: 'Essa categoria já está em uso.'});
     }
     if (!nome || !nome_curto) return responderJson(res, 400, {error: 'Informe a categoria e a tag.'});
-    if (nome.length > 20) return responderJson(res, 400, {error: 'A categoria aceita até 20 caracteres.'});
+    if (nome.length > 20) {
+      const original = inicial && await supabase.from('tipos_atividade').select('nome').eq('id',id).maybeSingle();
+      if (nome !== original?.data?.nome) return responderJson(res, 400, {error: 'A categoria aceita até 20 caracteres.'});
+    }
     if (nome_curto.length > 8) return responderJson(res, 400, {error: 'A tag aceita até 8 caracteres.'});
     if (!COR_HEX.test(cor)) return responderJson(res, 400, {error: 'Informe uma cor válida.'});
-    if (id != null && !TIPO_TURMA.test(id)) return responderJson(res, 400, {error: 'Tipo inválido.'});
-
-    // A alteração afeta todas as atividades vinculadas sem reescrever nenhuma delas.
-    const tipos = supabase.from('tipos_atividade');
     const valores = { nome, nome_curto, cor };
-    const query = id == null
-      ? tipos.insert({ id: 'tp-' + crypto.randomBytes(8).toString('hex'), sala_id, ...valores })
-      : tipos.update(valores).eq('id', id).eq('sala_id', sala_id);
-    const {data, error} = await query.select(CAMPOS_TIPO).maybeSingle();
+    let resultado;
+    if (id != null) {
+      const alterar = supabase.from('tipos_atividade').update(valores).eq('sala_id', sala_id);
+      const query = inicial ? alterar.eq('tipo_base', id) : alterar.eq('id', id).is('tipo_base', null);
+      resultado = await query.select(CAMPOS_TIPO).maybeSingle();
+    }
+    if (id == null || (inicial && !resultado.data && !resultado.error)) {
+      resultado = await supabase.from('tipos_atividade').insert({
+        id: 'tp-' + crypto.randomBytes(8).toString('hex'), sala_id, tipo_base: inicial ? id : null, ...valores
+      }).select(CAMPOS_TIPO).maybeSingle();
+    }
+    const {data, error} = resultado;
     if (error?.code === '23505') return responderJson(res, 409, {error: 'Essa categoria já está em uso.'});
     if (error) return responderJson(res, 500, {error: 'Não foi possível salvar o tipo.'});
     if (!data) return responderJson(res, 404, {error: 'Tipo não encontrado nesta turma.'});
-    return responderJson(res, id == null ? 201 : 200, data);
+    return responderJson(res, id == null ? 201 : 200, tipoParaCliente(data));
   } catch {
     return responderJson(res, 400, {error: 'Não foi possível salvar o tipo.'});
   }
@@ -452,8 +466,8 @@ function criarTextoNotificacao(atividade, evento, opcoes = {}) {
   const tipo = obterTipoNotificacao(atividade);
   const prioridade = atividade.prioridade || (atividade.local === 'casa' ? 'alta' : 'baixa');
   const disciplina = formatarDisciplinaNotificacao(atividade.nome_area || atividade.area);
-  const personalizado = TIPO_TURMA.test(atividade.tipo) &&
-    (atividade.tipos_atividade?.nome_curto || atividade.tipos_atividade?.nome);
+  const personalizado = opcoes.tagTurma || (TIPO_TURMA.test(atividade.tipo) &&
+    (atividade.tipos_atividade?.nome_curto || atividade.tipos_atividade?.nome));
   const periodo = item => formatarDataCurta(item.data) + (item.data_fim ? ' a ' + formatarDataCurta(item.data_fim) : '');
   const descricao = limitarTextoNotificacao(
     atividade.descricao_titulo || 'Sem título',
@@ -498,7 +512,7 @@ function criarTextoNotificacao(atividade, evento, opcoes = {}) {
   if (evento === 'publicacao') {
     titulo = personalizado || titulosPublicacao[tipo];
   } else if (evento === 'prova-3-dias') {
-    titulo = 'Prova em 3 dias';
+    titulo = (personalizado || 'Prova') + ' em 3 dias';
   } else if (evento === 'lembrete-1-dia') {
     titulo = personalizado ? personalizado + ' amanhã' : titulosAmanha[tipo];
   } else if (evento === 'alteracao-data') {
@@ -546,6 +560,11 @@ async function enviarNotificacaoDaAtividade(atividade, evento, opcoes = {}) {
   const inscricoes = await listarInscricoesDaSala(salaId);
   if (inscricoes.length === 0) return { enviadas: 0, falhas: 0 };
 
+  if (TIPOS_GERAIS.has(atividade.tipo)) {
+    const {data} = await supabase.from('tipos_atividade').select('nome_curto')
+      .eq('sala_id', salaId).eq('tipo_base', atividade.tipo).maybeSingle();
+    if (data?.nome_curto && data.nome_curto !== atividade.tipo) opcoes = {...opcoes, tagTurma: data.nome_curto};
+  }
   const texto = criarTextoNotificacao(atividade, evento, opcoes);
   const atividadeId = String(atividade.id);
   const parametros = new URLSearchParams({atividade: atividadeId, sala: String(salaId)});
@@ -1356,7 +1375,7 @@ const server = http.createServer(async (req, res) => {
       }));
       if (!incluirCatalogo) return responderJson(res, 200, atividades);
       return responderJson(res, 200, {
-        atividades, tipos: tipos.data, areas: areas.data.map(area => area.codigo),
+        atividades, tipos: tipos.data.map(tipoParaCliente), areas: areas.data.map(area => area.codigo),
       });
     } catch {
       return responderJson(res, 500, { error: 'Não foi possível carregar o calendário.' });
@@ -1733,7 +1752,7 @@ const server = http.createServer(async (req, res) => {
         });
         if (TIPO_TURMA.test(valores.tipo)) {
           const {data, error} = await supabase.from('tipos_atividade').select('id')
-            .eq('id', valores.tipo).eq('sala_id', sala_id).maybeSingle();
+            .eq('id', valores.tipo).eq('sala_id', sala_id).is('tipo_base', null).maybeSingle();
           if (error) return responderJson(res, 500, {error: 'Erro ao consultar tipo.'});
           if (!data) return responderJson(res, 400, {error: 'Tipo indisponível nesta turma.'});
         }

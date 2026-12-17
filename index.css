@@ -4,8 +4,9 @@
 
 @font-face {
   font-family: 'Vexa';
-  src: url('https://raw.githubusercontent.com/lyanhx045/vexa/main/Vexa.ttf') format('truetype');
-  font-weight: normal;
+  src: url('/Vexa.ttf?v=5c94e617cc8e') format('truetype');
+  font-weight: 400 700;
+  font-feature-settings: "liga" 0, "clig" 0, "dlig" 1;
   font-style: normal;
   font-display: swap;
 }
@@ -15,6 +16,10 @@
    VARIÁVEIS GLOBAIS — :root
    ============================================================ */
 :root {
+  --peso-texto: 550;
+  --peso-destaque: 700;
+  font-weight: var(--peso-texto);
+  font-synthesis-weight: none;
 
   /* ----- Dimensões ----- */
   --valor-vh: calc(7.1px * (0.8 + 0.2 * var(--escala-altura-interface)));
@@ -151,12 +156,25 @@
   padding: 0;
   box-sizing: border-box;
   font-family: 'Vexa', sans-serif;
-  font-weight: 600;
+  font-weight: inherit;
   color: rgb(var(--cor-letra));
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   transition: all 0.3s;
-  font-variant-ligatures: none !important;
+  /* A Vexa agrupa as frações e os radicais em dlig. */
+  font-variant-ligatures: no-common-ligatures discretionary-ligatures;
+}
+
+/* Controle e título mantêm o peso também nos elementos internos. */
+:where(h1, h2, h3, h4, h5, h6, strong, b, button, label, input, select,
+       [role="button"], [role="tab"], [role="option"], [role="heading"],
+       .nome-campo, .nome-e-funcao, .entrada-data, .card-materia, .tag-tipo,
+       .manual-config-item-label, .manual-previa-legenda, .guia-titulo-inline,
+       .texto-fixo-material, .label-dia, .aula-span, .coluna-horario,
+       .painel-calendario, .dt-aviso, .dt-datas, .dt-modos,
+       .modal-confirmacao-apagar, .modal-confirmacao-acessar,
+       #titulo-login-dinamico, #titulo-login-sala-dinamico, #titulo-data-selecionada) {
+  font-weight: var(--peso-destaque);
 }
 
 body {
@@ -938,7 +956,7 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
   margin-top: 2.35%;
   text-align: center;
   font-size: 20px;
-  font-weight: 600;
+  font-weight: var(--peso-destaque);
   text-shadow: var(--text-shadow-painel-letra);
   white-space: nowrap;
 }
@@ -1006,7 +1024,7 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
 }
 
 .container-painel .painel-calendario .lista-cabecalho-semana li {
-  font-weight: 600;
+  font-weight: var(--peso-destaque);
   cursor: default;
   opacity: 0.8;
   font-size: 14px;
@@ -1977,8 +1995,37 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
    TEXTO RICO (negrito / link)
    ============================================================ */
 .texto-negrito {
-  -webkit-text-stroke: 0.4px currentColor;
+  font-weight: var(--peso-destaque);
   text-shadow: 2px 2px 5px rgba(var(--cor-sombra-apagada), 0.3);
+}
+
+/* Mesmas opções de @font-face, agora explícitas no campo nativo. */
+.recompor-formula {
+  font-feature-settings: "liga" 0, "clig" 0, "dlig" 1;
+}
+
+.formula-mista {
+  display: inline-grid;
+  max-width: 100%;
+  white-space: pre-wrap;
+  text-align: left;
+}
+
+.formula-mista > span {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.formula-mista span {
+  color: inherit;
+}
+
+.formula-mista [data-vexa]::before {
+  content: attr(data-vexa);
+}
+
+.formula-mista .formula-oculta {
+  opacity: 0;
 }
 
 .texto-link {
@@ -2440,7 +2487,7 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
   width: calc(var(--width-li) * 0.75);
   height: calc(4.75 * var(--valor-vh));
   border-radius: 20.5px;
-  font-weight: bold;
+  font-weight: var(--peso-destaque);
   cursor: pointer;
   font-size: 105%;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -2504,7 +2551,7 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
   width: calc(var(--width-li) * 0.725);
   height: calc(4.75 * var(--valor-vh));
   border-radius: 20.5px;
-  font-weight: bold;
+  font-weight: var(--peso-destaque);
   cursor: pointer;
   font-size: 105%;
   opacity: 0;
@@ -2832,6 +2879,11 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
 
 #entrada-titulo::placeholder {
   text-align: center;
+}
+
+#entrada-titulo::placeholder,
+.preview-detalhes:empty::before {
+  font-weight: var(--peso-destaque);
   background: rgb(var(--cor-letra-apagada));
   -webkit-background-clip: text;
   background-clip: text;
@@ -2860,6 +2912,7 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
 
 .preview-detalhes,
 #entrada-detalhes {
+  font-weight: var(--peso-texto);
   grid-area: 1 / 1;
   min-height: 0;
   min-width: 0;
@@ -2888,11 +2941,6 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
 
 .preview-detalhes:empty::before {
   content: "detalhes aqui...";
-  background: rgb(var(--cor-letra-apagada));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  text-shadow: -1.5px 2px 2px rgba(var(--cor-relevo-claro), 0.35);
 }
 
 .preview-detalhes .marcador-asterisco-formatacao {
@@ -2908,7 +2956,7 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
 }
 
 .texto-negrito-descricao {
-  -webkit-text-stroke: 0.4px currentColor;
+  font-weight: var(--peso-destaque);
   text-shadow: 2px 2px 5px rgba(var(--cor-sombra-apagada), 0.3);
 }
 
@@ -2927,17 +2975,20 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
   position: relative;
   z-index: 2;
   resize: none;
-  color: rgba(var(--cor-sombra-apagada), 0.18);
-  -webkit-text-fill-color: rgba(var(--cor-sombra-apagada), 0.18);
-  text-shadow: none;
   caret-color: rgb(var(--cor-letra));
 }
 
-#entrada-detalhes::placeholder {
+/* Só o espelho desenha os glifos e suas sombras, inclusive nas ligaduras. */
+#entrada-detalhes,
+#entrada-detalhes::placeholder,
+#entrada-detalhes::selection {
   color: transparent;
   -webkit-text-fill-color: transparent;
   text-shadow: none;
-  background: none;
+}
+
+#entrada-detalhes::selection {
+  background-color: rgba(var(--cor-principal-claro), 0.25);
 }
 
 #entrada-detalhes::-webkit-scrollbar,
@@ -3258,7 +3309,7 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
   align-items: center;
   justify-content: center;
   color: rgb(var(--cor-letra-apagada));
-  font-weight: bold;
+  font-weight: var(--peso-destaque);
   font-size: 10px;
   margin-bottom: 8px;
   text-transform: uppercase;
@@ -3457,7 +3508,7 @@ input[type="range"]:focus-visible, .controle-prioridade-invisivel:focus-visible 
 .erro-envio #mes::placeholder,
 .erro-envio #ano::placeholder,
 #entrada-titulo.erro-envio::placeholder,
-#entrada-detalhes.erro-envio::placeholder,
+#entrada-detalhes.erro-envio + .preview-detalhes:empty::before,
 li.erro-envio .preview-link:empty::before,
 li.erro-envio #entrada-autor::placeholder {
   background: rgb(var(--cor-erro-medio)) !important;
@@ -3471,7 +3522,6 @@ li.erro-envio #entrada-autor::placeholder {
 .erro-envio #mes,
 .erro-envio #ano,
 #entrada-titulo.erro-envio,
-#entrada-detalhes.erro-envio,
 #entrada-detalhes.erro-envio + .preview-detalhes,
 li.erro-envio #entrada-link + .preview-link {
   color: rgb(var(--cor-erro-medio)) !important;
@@ -3673,7 +3723,7 @@ li.erro-envio #entrada-link + .preview-link {
   color: rgb(var(--cor-letra));
   font-family: 'Vexa', sans-serif;
   font-size: 17px;
-  font-weight: 600;
+  font-weight: var(--peso-destaque);
   text-shadow: var(--text-shadow-letra);
   cursor: pointer;
   display: flex;
@@ -6447,7 +6497,7 @@ li.erro-envio #entrada-link + .preview-link {
   margin: 0 0 9px;
   font-family: inherit;
   font-size: 17px;
-  font-weight: normal;
+  font-weight: var(--peso-destaque);
   line-height: 1.3;
   color: inherit;
   text-shadow: -1px 1px 1px rgba(var(--cor-relevo-material), .4);
@@ -6457,7 +6507,7 @@ li.erro-envio #entrada-link + .preview-link {
   max-width: 255px;
   font-family: inherit;
   font-size: 13px;
-  font-weight: normal;
+  font-weight: var(--peso-texto);
   line-height: 1.6;
   color: inherit;
 }
@@ -6652,7 +6702,7 @@ html[data-guia-anotacoes] #guia-sala .guia-fundo {
   background-clip: text;
   color: transparent;
   font-size: 130%;
-  font-weight: 600;
+  font-weight: var(--peso-destaque);
   line-height: 1.2;
   overflow-wrap: anywhere;
   text-shadow: -1.5px 2px 2px rgba(var(--cor-relevo-claro), 0.5);
@@ -6736,7 +6786,7 @@ html[data-guia-anotacoes] #guia-sala .guia-fundo {
   box-shadow:
     inset -3px -3px 6px rgba(var(--cor-inset-claro), 0.075),
     inset 3px 3px 6px rgba(var(--cor-inset-escuro), 0.05);
-  font: 600 15px/1.25 'Vexa', sans-serif;
+  font: var(--peso-destaque) 15px/1.25 'Vexa', sans-serif;
   text-align: center;
   text-decoration: none;
   white-space: normal;
@@ -7015,7 +7065,7 @@ html[data-guia-anotacoes] #guia-sala .guia-fundo {
 #guia-sala .guia-texto > ul,
 #guia-sala .guia-texto > ol {
   font-family: 'Vexa', sans-serif;
-  font-weight: 600;
+  font-weight: var(--peso-texto);
   color: rgb(var(--cor-letra));
   text-shadow: var(--text-shadow-letra);
   text-align: justify;
@@ -7147,7 +7197,7 @@ body:has(#guia-sala) #modal-manual-overlay .manual-config-item-notificacoes {
   transition: all .3s;
   font-size: 120%;
   line-height: normal;
-  font-weight: 600;
+  font-weight: var(--peso-destaque);
   padding: 0;
   height: 40px;
   min-height: 40px;
@@ -7772,12 +7822,6 @@ body { width:100%; max-width:100%; }
 
 .card-atividade :is(.fundo-evento,.fundo-letras) { isolation:isolate; }
 
-/* Letras separadas, incluindo controles, guias e pseudo-elementos. */
-*, *::before, *::after {
- font-variant-ligatures:none !important;
- font-feature-settings:"liga" 0,"clig" 0,"dlig" 0,"hlig" 0 !important;
-}
-
 /* ── PORTAL-1: pseudo-elements ── */
 .card-atividade :is(.fundo-evento, .brilho-evento, .fundo-letras)::before,
 .card-atividade :is(.fundo-evento, .brilho-evento, .fundo-letras)::after {
@@ -8254,11 +8298,6 @@ body { width:100%; max-width:100%; }
 
 .card-atividade :is(.fundo-evento,.fundo-letras) { isolation:isolate; }
 
-/* Letras separadas, incluindo controles, guias e pseudo-elementos. */
-*, *::before, *::after {
- font-variant-ligatures:none !important;
- font-feature-settings:"liga" 0,"clig" 0,"dlig" 0,"hlig" 0 !important;
-}
 /* Conhecimentos ausentes ou não reconhecidos mantêm um card legível. */
 .card-atividade:not(.extra,.matematica,.itinerario,.linguagens,.humanas,.natureza,.integrado) {
   --cor-area: 128, 136, 145;

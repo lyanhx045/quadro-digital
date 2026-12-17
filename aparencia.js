@@ -107,7 +107,7 @@ window.corPersonalizada = (() => {
       '<input id="' + id + '" type="text" aria-label="' + descricao + '" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="7" enterkeyhint="done"></div>';
   }
 
-  function escolher(origem, {chavePainel, titulo, faixa, inicial, adicionais = [], antes = '', preparar, validar, visualizar, aplicar}) {
+  function escolher(origem, {chavePainel, titulo, faixa, inicial, manterInicial = false, adicionais = [], antes = '', preparar, validar, visualizar, aplicar}) {
     if (document.querySelector('dialog.painel-atividade')) return;
     const tema = chavePainel === 'cor';
     let ativo = 0;
@@ -255,8 +255,8 @@ window.corPersonalizada = (() => {
       matiz.value = h;
       matiz.parentNode.style.setProperty('--posicao-cor', h/360);
     }
-    function desenhar(digitando = false) {
-      cores[ativo] = hex(paraRGB(hsv));
+    function desenhar(digitando = false, codigo = hex(paraRGB(hsv))) {
+      cores[ativo] = codigo;
       const campo = campos[ativo];
       if (!digitando) campo.value = cores[ativo];
       campo.removeAttribute('aria-invalid');
@@ -339,6 +339,20 @@ window.corPersonalizada = (() => {
       hsv = posicaoCampo(i);
       deslizarAteCampo(de);
     }
+    function substituirPaleta(paleta) {
+      pararDeslizes(false);
+      posicoes.length = 0;
+      campos.forEach((campo, i) => {
+        cores[i] = paleta[i] || '';
+        campo.value = cores[i];
+        campo.removeAttribute('aria-invalid');
+      });
+      ativo = 0;
+      marcarCampo();
+      hsv = posicaoCampo(ativo);
+      deslizarAteCampo(exibida);
+      validarCampos();
+    }
     function desativarCor(recolher = false) {
       const liberar = ativo === 0 ? proximaCor() : ativo;
       if (liberar < 1) return;
@@ -405,8 +419,9 @@ window.corPersonalizada = (() => {
       });
     });
     confirmar.addEventListener('click', () => fechar(true));
-    preparar?.(dlg, validarCampos);
-    desenhar();
+    preparar?.(dlg, validarCampos, substituirPaleta);
+    // Um tom antigo fora da faixa só muda se a pessoa mexer na cor.
+    desenhar(false, manterInicial ? hex(inicial) : undefined);
     abrir();
   }
 
@@ -435,6 +450,7 @@ window.corPersonalizada = (() => {
   }
   return {
     instalar,
+    hex,
     canais: cor => valido(cor) ? rgb(cor) : null,
     escolherArea(origem, opcoes) {
       escolher(origem, {...opcoes, chavePainel:'area', titulo:'Área extra', faixa:limitesArea});

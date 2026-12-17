@@ -1,13 +1,14 @@
-const CACHE = 'quadro-1f142981855c';
+const CACHE = 'quadro-ef3cd45dd5b0';
 
 const ARQUIVOS_OFFLINE = [
+  '/Vexa.ttf?v=5c94e617cc8e',
   '/recorrencia.js?v=0876d8e292a2',
-  '/periodo.css?v=596b77bc47f2',
-  '/aparencia.css?v=b4355e71d748',
-  '/tipo.css?v=d50320865f76',
-  '/aparencia.js?v=0633ae697508',
-  '/area.js?v=72368f6f22ed',
-  '/tipo.js?v=76f1422e773a',
+  '/periodo.css?v=2f89049170f6',
+  '/aparencia.css?v=aa56b8ae1eb6',
+  '/tipo.css?v=7d2b1a535526',
+  '/aparencia.js?v=b2aa5af25558',
+  '/area.js?v=d4574b9986fc',
+  '/tipo.js?v=f37bea0fbce3',
   '/periodo.js?v=daab716929b6',
   '/chocolate-atividade.js?v=08e60a540ac4',
   '/chocolate-atividade.css?v=ef7a657c571d',
@@ -45,8 +46,8 @@ const ARQUIVOS_OFFLINE = [
   '/horario-professores.css?v=92a3724765f9',
   '/horario-professores.js?v=92a3724765f9',
   '/index.html',
-  '/index.css?v=e30b52299e25',
-  '/index.js?v=0b1eb9e966da',
+  '/index.css?v=12a973bb18e3',
+  '/index.js?v=1df469490137',
   '/manifest.json',
   '/icons/notificacao-192.png',
   '/anexos-guia/conteudo.pptx',
@@ -204,8 +205,8 @@ self.addEventListener('fetch', event => {
     requisicao.mode === 'navigate' ||
     url.pathname === '/' ||
     url.pathname === '/index.html' ||
-    url.pathname === '/index.css?v=e30b52299e25' ||
-    url.pathname === '/index.js?v=0b1eb9e966da';
+    url.pathname === '/index.css?v=12a973bb18e3' ||
+    url.pathname === '/index.js?v=1df469490137';
 
   if (arquivoPrincipal) {
     event.respondWith(

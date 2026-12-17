@@ -2,7 +2,9 @@
 (() => {
   'use strict';
 
-  const nomes = ['INTEGRADO', 'MATEMÁTICA', 'ITINERÁRIO', 'LINGUAGENS', 'HUMANAS', 'NATUREZA', 'EXTRA'];
+  const materias = ['MATEMÁTICA', 'ITINERÁRIO', 'LINGUAGENS', 'HUMANAS', 'NATUREZA'];
+  const bases = ['INTEGRADO', ...materias];
+  const nomes = [...bases, 'EXTRA'];
   const maiusculas = texto => texto.toLocaleUpperCase('pt-BR');
   const seletorCor = window.corPersonalizada;
   // A primeira posição também aceita os nomes da paleta das atividades antigas.
@@ -14,6 +16,13 @@
   // Guarda as posições vazias entre cores, mantendo o formato antigo para uma só.
   const serializar = cores => cores.join(',').replace(/,+$/, '');
   const variavelTom = cor => '--tom-' + cor + '-claro';
+  const variavelArea = area => '--cor-' + normalizarTexto(area);
+
+  function coresDaBase(area, origem) {
+    const estilo = getComputedStyle(origem);
+    const cores = area === 'INTEGRADO' ? materias : [area];
+    return cores.map(nome => seletorCor.hex(estilo.getPropertyValue(variavelArea(nome)).split(',').map(Number)));
+  }
 
   function pintar(el, cores) {
     const [principal, ...outras] = cores.filter(Boolean);
@@ -30,27 +39,115 @@
     return {nome_area: campo?.dataset.nomeArea || '', cor_area: campo?.dataset.corArea || ''};
   }
 
-  function criarBuscaAreas(atividades) {
-    const usos = new Map();
+  const nomeArea = texto => maiusculas(texto).trim().replace(/\s+/g, ' ').normalize('NFC');
+  let catalogo;
+  function areasDaTurma() {
     const sala = Number(window._salaAtual?.id);
-    for (const item of atividades) {
-      if (Number(item.sala_id) !== sala || item.rascunho || String(item.id).startsWith('guia-')) continue;
-      const nome = maiusculas(item.nome_area?.trim() || item.area || '').trim().replace(/\s+/g, ' ').normalize('NFC');
-      if (!nome) continue;
+    if (catalogo?.sala === sala && catalogo.dados === todosDados) return catalogo;
+    const armazenamento = 'areas-extras-v1-' + sala;
+    const usos = new Map();
+    const locais = new Map();
+    let opcoes;
+
+    function registrar(nome, cor, instante, tipo) {
+      if (!nome) return;
       const chave = normalizarTexto(nome);
-      const area = usos.get(chave) || {nome, chave, total: 0};
-      area.total++;
+      const area = usos.get(chave) || {nome, chave, total: 0, porTipo: Object.create(null)};
+      // Cada atividade publicada conta uma vez, inclusive períodos e recorrências.
+      if (tipo) {
+        const id = normalizarTexto(tipo);
+        area.total++;
+        area.porTipo[id] = (area.porTipo[id] || 0) + 1;
+      }
+      if (cor && (!area.cor || instante >= area.instante)) {
+        area.nome = nome;
+        area.cor = cor;
+        area.instante = instante;
+      }
       usos.set(chave, area);
+      opcoes = null;
     }
-    const opcoes = [...usos.values()].sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome, 'pt-BR'));
-    // Um nome já completo tem precedência sobre outros que começam com ele.
-    return busca => usos.has(busca) ? '' : opcoes.find(area => area.chave.startsWith(busca))?.nome;
+    // A matéria padrão guarda o código da área, mesmo quando recebe um apelido.
+    // Só Extra traz cores próprias. As bases também existem em turmas novas.
+    for (const base of bases) registrar(base, base, 0);
+    for (const item of todosDados) {
+      if (Number(item.sala_id) !== sala || item.rascunho || String(item.id).startsWith('guia-')) continue;
+      const nome = nomeArea(item.nome_area?.trim() || item.area || '');
+      const cor = bases.includes(item.area) ? item.area : item.nome_area && item.cor_area;
+      registrar(nome, cor, Date.parse(item.atualizado_em || item.criado_em) || 0, item.tipo);
+    }
+    // Aplicar também lembra a escolha antes da primeira postagem. Cancelar não grava.
+    try {
+      const salvas = JSON.parse(localStorage.getItem(armazenamento) || '[]');
+      for (const item of salvas) {
+        if (typeof item?.nome !== 'string' || typeof item.cor !== 'string' || !Number.isFinite(item.instante)) continue;
+        const nome = nomeArea(item.nome);
+        locais.set(normalizarTexto(nome), item);
+        registrar(nome, item.cor, item.instante);
+      }
+    } catch { /* O histórico de atividades funciona mesmo sem armazenamento local. */ }
+    catalogo = {
+      sala, dados: todosDados, armazenamento,
+      porTipo: chave => usos.get(chave)?.porTipo,
+      sugerir(busca) {
+        if (usos.has(busca)) return '';
+        opcoes ??= [...usos.values()].sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome, 'pt-BR'));
+        return opcoes.find(area => area.chave.startsWith(busca))?.nome;
+      },
+      paleta(chave) {
+        const cor = usos.get(chave)?.cor;
+        if (!cor) return '';
+        if (bases.includes(cor)) return cor;
+        const cores = lerCores(cor);
+        return seletorCor.canais(cores[0]) ? serializar(cores) : '';
+      },
+      lembrar(nome, cor) {
+        if (!sala || !nome || nome === 'EXTRA') return;
+        const instante = Date.now();
+        locais.set(normalizarTexto(nome), {nome, cor, instante});
+        registrar(nome, cor, instante);
+        try { localStorage.setItem(armazenamento, JSON.stringify([...locais.values()])); } catch {}
+      }
+    };
+    return catalogo;
+  }
+  window.addEventListener('storage', e => {
+    if (!e.key || e.key === catalogo?.armazenamento) catalogo = null;
+  });
+
+  function usosPorTipo(formulario) {
+    // O nome visível pode estar animando. Use a mesma área que será enviada.
+    const nome = valores(formulario.querySelector('#texto-materia')).nome_area
+      || nomes[formulario.elements.deslizador.valueAsNumber];
+    return areasDaTurma().porTipo(normalizarTexto(nomeArea(nome)));
+  }
+
+  // Só troca ao reconhecer um nome completo. Ao continuar digitando, restaura
+  // a escolha anterior se a pessoa ainda não ajustou a paleta sugerida.
+  function sugerirPaleta(ler, aplicar, resolver = valor => valor) {
+    let ultimaChave, original, sugerida;
+    return nome => {
+      const chave = normalizarTexto(nomeArea(nome));
+      if (ultimaChave === chave) return;
+      ultimaChave = chave;
+      const atual = ler();
+      if (atual !== sugerida) sugerida = null;
+      const cor = resolver(areasDaTurma().paleta(chave), sugerida ? original : atual);
+      if (cor) {
+        if (!sugerida) original = atual;
+        if (cor !== atual) aplicar(cor);
+        sugerida = cor;
+      } else if (sugerida) {
+        aplicar(original);
+        sugerida = null;
+      }
+    };
   }
 
   function sugerirArea(campo) {
     const editor = campo.parentElement;
     const dica = editor.querySelector('.texto-sugestao');
-    let dados, buscar, sugestao = '', digitando = false;
+    let areas, sugestao = '', digitando = false;
 
     function limpar() {
       if (!sugestao) return;
@@ -66,13 +163,12 @@
         limpar();
         return;
       }
-      if (dados !== todosDados) {
-        dados = todosDados;
-        buscar = criarBuscaAreas(dados);
-      } else if (editor.dataset.trecho === valor) return;
+      const atuais = areasDaTurma();
+      if (areas === atuais && editor.dataset.trecho === valor) return;
+      areas = atuais;
       const trecho = valor.trimStart().replace(/\s+/g, ' ').normalize('NFC');
       const busca = normalizarTexto(trecho) + (trecho.endsWith(' ') ? ' ' : '');
-      const nome = busca && buscar(busca);
+      const nome = busca && areas.sugerir(busca);
       if (!nome) {
         limpar();
         return;
@@ -128,14 +224,34 @@
 
   function escolherExtra(origem, valoresAtuais, salvar) {
     const [cor, ...adicionais] = lerCores(valoresAtuais.cor_area);
+    let paletaAtual, baseSugerida;
+    function resolverPaleta(valor, anterior) {
+      baseSugerida = null;
+      if (!bases.includes(valor)) return valor;
+      const cores = coresDaBase(valor, origem);
+      // A cor de uma matéria não apaga tons adicionais escolhidos neste painel.
+      const extras = anterior.split(',').slice(1);
+      if (cores.length === 1 && extras.length && serializar(extras) !== serializar(adicionais)) {
+        return serializar([...cores, ...extras]);
+      }
+      // Integrado tem cinco tons. Nos quatro controles, o laranja fica na
+      // transição do vermelho ao amarelo. Sem edição, mantemos os cinco tons.
+      const editaveis = valor === 'INTEGRADO' ? cores.filter((_, i) => i !== 1) : cores;
+      baseSugerida = {area: valor, cores, paleta: serializar(editaveis)};
+      return baseSugerida.paleta;
+    }
     seletorCor.escolherArea(origem, {
       inicial: seletorCor.canais(cor) || getComputedStyle(origem).getPropertyValue(variavelTom(cor)).split(',').map(Number),
       adicionais,
-      antes: '<input id="area-nome" type="text" aria-label="Nome da área extra" placeholder="EXTRA" autocomplete="off" spellcheck="false" autocapitalize="characters" enterkeyhint="done">',
-      preparar(dlg) {
+      antes: `<label class="editor-nome-area">
+        <input id="area-nome" type="text" aria-label="Nome da área extra" aria-autocomplete="inline" placeholder="EXTRA" autocomplete="off" spellcheck="false" autocapitalize="characters" enterkeyhint="done">
+        <span class="texto-sugestao" aria-hidden="true"></span>
+      </label>`,
+      preparar(dlg, validar, substituirPaleta) {
         const nome = dlg.querySelector('#area-nome');
         nome.value = valoresAtuais.nome_area;
-        editarNome(nome);
+        editarNome(nome, sugerirPaleta(() => serializar(paletaAtual), valor => substituirPaleta(lerCores(valor)), resolverPaleta));
+        sugerirArea(nome);
         nome.addEventListener('keydown', e => {
           if (e.isComposing || e.key !== 'Enter') return;
           e.preventDefault();
@@ -143,10 +259,15 @@
         });
       },
       visualizar(cores, dlg) {
-        pintar(dlg, cores);
+        paletaAtual = cores;
+        pintar(dlg, baseSugerida && baseSugerida.paleta === serializar(cores) ? baseSugerida.cores : cores);
       },
       aplicar(cores, dlg) {
-        salvar(maiusculas(dlg.querySelector('#area-nome').value).trim(), serializar(cores));
+        const nome = nomeArea(dlg.querySelector('#area-nome').value);
+        const paleta = serializar(cores);
+        const base = baseSugerida?.paleta === paleta ? baseSugerida.area : null;
+        salvar(nome, paleta, base);
+        if (!base) areasDaTurma().lembrar(nome, paleta);
       }
     });
   }
@@ -170,13 +291,13 @@
     let anterior;
 
     function pararAnimacao() {
-      trocarPalavraEditor(campo, campo.value, seletor.valueAsNumber);
+      trocarPalavraEditor(campo, campo.value, seletor.valueAsNumber, false);
     }
-    function posicionar() {
+    function posicionar(animarNome = true) {
       const indice = seletor.valueAsNumber;
       const fracao = indice / Number(seletor.max);
       const integrado = areaSelecionada === 'INTEGRADO';
-      const cor = 'var(--cor-' + normalizarTexto(areaSelecionada) + ')';
+      const cor = 'var(' + variavelArea(areaSelecionada) + ')';
       // A bolinha ocupa duas unidades de altura em ambos os controles.
       bola.style.left = 'calc(' + 100 * fracao + '% - ' + 2 * fracao + ' * var(--valor-vh))';
       trilha.style.background = 'rgb(' + cor + ')';
@@ -188,7 +309,7 @@
       linha.classList.toggle(material ? 'disciplina-integrado' : 'area-evento', integrado);
       campo.style.setProperty(material ? '--cor-texto-disciplina' : '--cor-texto-materia', cor);
       seletor.setAttribute('aria-valuetext', areaSelecionada);
-      trocarPalavraEditor(campo, campo.dataset.nomeArea || areaSelecionada, indice);
+      trocarPalavraEditor(campo, campo.dataset.nomeArea || areaSelecionada, indice, animarNome);
     }
     function mostrar(nome) {
       campo.dataset.nomeArea = nome === areaSelecionada ? '' : nome;
@@ -214,9 +335,8 @@
     }
     function abrirExtra() {
       if (padrao() !== 'EXTRA') return;
-      escolherExtra(seletor, valores(campo), (nome, cor) => {
-        pararAnimacao();
-        configurarCor(cor);
+      escolherExtra(seletor, valores(campo), (nome, cor, base) => {
+        trocarArea(nomes.indexOf(base || 'EXTRA'), cor);
         mostrar(nome);
       });
     }
@@ -244,21 +364,42 @@
       e.preventDefault();
       abrirExtra();
     });
+    function trocarArea(indice, cor) {
+      seletor.valueAsNumber = indice;
+      areaSelecionada = padrao();
+      configurarCor(cor);
+      posicionar(false);
+    }
+    let completarPaleta;
     campo.addEventListener('focus', () => {
       pararAnimacao();
-      anterior = campo.dataset.nomeArea;
-      mostrar(anterior);
+      anterior = {nome: campo.dataset.nomeArea, indice: seletor.valueAsNumber, cor: campo.dataset.corArea};
+      mostrar(anterior.nome);
+      if (material && padrao() !== 'EXTRA') return;
+      completarPaleta = sugerirPaleta(
+        () => campo.dataset.corArea || areaSelecionada,
+        valor => trocarArea(nomes.indexOf(bases.includes(valor) ? valor : 'EXTRA'), valor)
+      );
     });
-    editarNome(campo, nome => { campo.dataset.nomeArea = nome === padrao() ? '' : nome; });
+    editarNome(campo, nome => {
+      completarPaleta?.(nome);
+      campo.dataset.nomeArea = nome === padrao() ? '' : nome;
+    });
     if (!material) sugerirArea(campo);
     campo.addEventListener('keydown', e => {
       if (e.defaultPrevented || e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
       e.preventDefault();
       e.stopPropagation();
-      if (e.key === 'Escape') mostrar(anterior);
+      if (e.key === 'Escape') {
+        trocarArea(anterior.indice, anterior.cor);
+        mostrar(anterior.nome);
+      }
       campo.blur();
     });
-    campo.addEventListener('blur', () => mostrar(campo.dataset.nomeArea));
+    campo.addEventListener('blur', () => {
+      completarPaleta = null;
+      mostrar(campo.dataset.nomeArea);
+    });
   }
 
   function rotular(card, item) {
@@ -285,5 +426,5 @@
       nomes.splice(0, nomes.length, ...codigos);
     }
   }
-  window.areaAtividade = {nomes, lerCatalogo, instalar, valores, rotular, rotularMaterial};
+  window.areaAtividade = {nomes, lerCatalogo, instalar, valores, usosPorTipo, rotular, rotularMaterial};
 })();

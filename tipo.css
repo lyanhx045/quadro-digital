@@ -78,14 +78,14 @@
   box-shadow: 0 0 5px var(--cor-clara);
 }
 .opcao-personalizada span { max-width:calc(100% - 34px); }
-#menu-externo .opcao-personalizada, #menu-interno[aria-description] {
+#menu-externo .opcao, #menu-interno[aria-description] {
   position: relative;
   -webkit-touch-callout: none;
   user-select: none;
   touch-action: pan-y pinch-zoom;
 }
 #menu-interno[data-segurando]::after,
-.opcao-personalizada[data-segurando] > span::after {
+.opcao[data-segurando] > span::after {
   content: '';
   position: absolute;
   pointer-events: none;
@@ -170,6 +170,7 @@
 
 /* A data mantém seu espaço na aba de próximas. */
 .card-atividade[data-tipo-personalizado] .tag-tipo {
+  --cor: inherit;
   display: block;
   aspect-ratio: auto;
   min-width: 52px;
@@ -181,7 +182,7 @@
   text-overflow: ellipsis;
   overflow: hidden;
   background: var(--cor) !important;
-  color: var(--letra-etiqueta) !important;
+  color: var(--letra-etiqueta, rgb(var(--cor-branco-fraco))) !important;
 }
 .card-atividade[data-tipo-personalizado] .card-materia {
   max-width: 58%;

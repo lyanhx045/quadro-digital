@@ -778,36 +778,70 @@ function funcaoDoCampo(campo) {
   return limparNomeAutor(document.getElementById('prefixo-' + campo)?.value || '');
 }
 
-// A primeira barra de espaço pode ocultar a sugestão. Guarde-a apenas
-// até a próxima inserção, sem completar o valor ao sair do campo.
+// O primeiro espaço pode ocultar a sugestão. Alguns teclados substituem
+// esse espaço por ". " em vez de enviar uma segunda tecla de espaço.
 function instalarAtalhosSugestao(campo, obterSugestao) {
-  let pendente;
+  campo.setAttribute('autocorrect', 'off');
+  let pendente = null;
   const noFim = () => campo.selectionStart === campo.value.length;
+  const texto = () => campo.value.replace(/\u00a0/g, ' ');
+  const cancelar = () => { pendente = null; };
   function aceitar(evento, sugestao) {
     if (!sugestao || !evento.cancelable) return;
     evento.preventDefault();
     evento.stopPropagation();
-    pendente = null;
+    cancelar();
     campo.value = sugestao;
     campo.dispatchEvent(new Event('input', {bubbles: true}));
   }
-  campo.addEventListener('beforeinput', evento => {
-    const anterior = pendente;
-    pendente = null;
-    if (evento.isComposing || evento.inputType !== 'insertText' || evento.data !== ' ' || !noFim()) return;
-    if (anterior?.texto === campo.value) {
-      aceitar(evento, obterSugestao() || anterior.sugestao);
-    } else {
-      pendente = {texto: campo.value + ' ', sugestao: obterSugestao()};
+  function segundoEspaco(evento) {
+    if (pendente && texto() === pendente.base + ' ') {
+      aceitar(evento, obterSugestao() || pendente.sugestao);
     }
+  }
+  campo.addEventListener('beforeinput', evento => {
+    if (evento.isComposing || evento.inputType !== 'insertText' || !noFim()) return;
+    if (evento.data === ' ') segundoEspaco(evento);
+    if (evento.data === '  ') aceitar(evento, obterSugestao());
   });
+  // A captura também atende substituições não canceláveis. Os demais
+  // ouvintes de input já recebem o valor final, sem outro evento sintético.
+  campo.addEventListener('input', evento => {
+    const anterior = pendente;
+    cancelar();
+    if (evento.isComposing || !noFim()) return;
+    const valor = texto();
+    const tipo = evento.inputType;
+    const inseriu = tipo === 'insertText' || tipo === 'insertReplacementText';
+    if (anterior && valor.startsWith(anterior.base)) {
+      const fim = valor.slice(anterior.base.length);
+      // O teclado pode apagar o primeiro espaço e inserir o ponto e o espaço em etapas.
+      if ((tipo === 'deleteContentBackward' && !fim) || (tipo === 'insertText' && fim === '.')) {
+        pendente = anterior;
+        return;
+      }
+      if (inseriu && (fim === '  ' || fim === '. ' || (tipo === 'insertReplacementText' && fim === '.'))) {
+        const sugestao = obterSugestao() || anterior.sugestao;
+        if (sugestao) campo.value = sugestao;
+        return;
+      }
+    }
+    if (tipo === 'insertText' && evento.data === '  ' && valor.endsWith('  ')) {
+      const sugestao = obterSugestao();
+      if (sugestao) campo.value = sugestao;
+    } else if (inseriu && /^[ \u00a0]$/.test(evento.data) && valor.endsWith(' ')) {
+      pendente = {base: valor.slice(0, -1), sugestao: obterSugestao()};
+    }
+  }, true);
   campo.addEventListener('keydown', evento => {
-    if (evento.key === 'Escape') pendente = null;
-    if (evento.key !== 'Tab' || evento.shiftKey || evento.ctrlKey || evento.altKey ||
-        evento.metaKey || evento.isComposing || !noFim()) return;
-    aceitar(evento, obterSugestao());
+    if (evento.isComposing || evento.key === 'Unidentified') return;
+    if (evento.key !== ' ') cancelar();
+    if (evento.shiftKey || evento.ctrlKey || evento.altKey || evento.metaKey || !noFim()) return;
+    if (evento.key === 'Tab') aceitar(evento, obterSugestao());
+    if (evento.key === ' ') segundoEspaco(evento);
   });
-  campo.addEventListener('blur', () => { pendente = null; });
+  campo.addEventListener('pointerdown', cancelar);
+  campo.addEventListener('blur', cancelar);
 }
 
 function instalarCampoAutor(campo, item) {
@@ -1847,11 +1881,62 @@ function formatarLinksDescricao(html, classe) {
   });
 }
 
+// A Vexa precisa receber a expressão inteira em um único peso para compô-la.
+// Os dois pesos têm os mesmos avanços. Cada um pinta só os trechos que lhe cabem.
+const formulaVexa = /\([^()<>\n]+\)\/{1,2}\([^()<>\n]+\)|(?:[∑∏∫][⌄^]\([^()<>\n]+\)[⌄^]|lim⌄|[√∛∜^⌄ˆ¯→↔])\([^()<>\n]+\)/gu;
+
+function acompanharLigaduras(campo) {
+  let anterior = '';
+  function atualizar() {
+    const formulas = campo.value.match(formulaVexa)?.join('\n') || '';
+    if (formulas === anterior) return;
+    anterior = formulas;
+    // Na digitação incremental, o Chromium pode recalcular só o último
+    // caractere. Recompõe a fórmula sem reescrever o valor ou perder o undo.
+    campo.classList.toggle('recompor-formula');
+  }
+  campo.addEventListener('input', atualizar);
+  atualizar();
+}
+
+function formatarNegritoDescricao(html, editor = false) {
+  if (!html.includes('**')) return html;
+  const classe = editor ? 'texto-negrito-descricao' : 'texto-negrito';
+  const marca = editor ? '<span class="asterisco-preview">**</span>' : '';
+  const comum = trecho => trecho.replace(/\*\*(.*?)\*\*/g, (_, valor) =>
+    marca + '<span class="' + classe + '">' + valor + '</span>' + marca);
+  let saida = '', inicio = 0;
+  for (const {0: formula, index} of html.matchAll(formulaVexa)) {
+    const partes = formula.split('**');
+    if (partes.length < 3 || partes.length % 2 === 0 || /https?:\/\//i.test(formula)) continue;
+    // Uma fração pronta como ½ tem um único glifo. A folga fina mantém
+    // numerador e denominador independentes quando só um está em negrito.
+    const fracaoSimples = !editor && /^\(\d\)\/\(\d\)$/.test(partes.join(''));
+    let normal = '', forte = '';
+    for (const [i, trecho] of partes.entries()) {
+      if (editor && i) {
+        normal += marca;
+        forte += '<span class="formula-oculta" data-vexa="**"></span>';
+      }
+      const valor = fracaoSimples ? trecho.replace(')/(', '\u2009)/(') : trecho;
+      const texto = fracaoSimples ? valor.replace('\u2009', '<span data-vexa="&#8201;"></span>') : valor;
+      normal += i % 2 ? '<span class="formula-oculta">' + texto + '</span>' : texto;
+      forte += '<span' + (i % 2 ? '' : ' class="formula-oculta"') +
+        ' data-vexa="' + valor.replace(/"/g, '&quot;') + '"></span>';
+    }
+    saida += comum(html.slice(inicio, index)) +
+      '<span class="formula-mista"><span>' + normal + '</span>' +
+      '<span class="' + classe + '" aria-hidden="true">' + forte + '</span></span>';
+    inicio = index + formula.length;
+  }
+  return saida + comum(html.slice(inicio));
+}
+
 function formatarTextoDescricao(texto) {
   if (!texto || typeof texto !== 'string') return '';
   let s = Recorrencia.semComandos(texto)
     .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  s = s.replace(/\*\*(.*?)\*\*/g,'<span class="texto-negrito">$1</span>');
+  s = formatarNegritoDescricao(s);
   s = formatarLinksDescricao(s, 'texto-link');
   s = s.replace(/\n/g,'<br>');
   return s;
@@ -4548,7 +4633,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
       if (!texto || typeof texto !== 'string') return '';
       let s = texto.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
       s = Recorrencia.destacar(s);
-      s = s.replace(/\*\*(.*?)\*\*/g, (_,c) => `<span class="asterisco-preview">**</span><span class="texto-negrito-descricao">${c}</span><span class="asterisco-preview">**</span>`);
+      s = formatarNegritoDescricao(s, true);
       s = formatarLinksDescricao(s, 'texto-link-descricao');
       s = s.replace(/\n/g,'<br>');
       return s;
@@ -4704,8 +4789,12 @@ function _inicializarLogicaFormulario(itemEdicao) {
         prevDet.scrollLeft = inpDet.scrollLeft;
       }
 
-      if (inpTit) inpTit.addEventListener('input', () => atualizarEstadoBotaoAnexo(descEl, idx));
+      if (inpTit) {
+        acompanharLigaduras(inpTit);
+        inpTit.addEventListener('input', () => atualizarEstadoBotaoAnexo(descEl, idx));
+      }
       if (inpDet) {
+        acompanharLigaduras(inpDet);
         rolagemDetalhes.observe(inpDet);
         inpDet.addEventListener('input', () => { atualizarEstadoBotaoAnexo(descEl, idx); atualizarEspelho(); });
         inpDet.addEventListener('scroll', () => { if (prevDet) { prevDet.scrollTop = inpDet.scrollTop; prevDet.scrollLeft = inpDet.scrollLeft; } });
@@ -8796,11 +8885,17 @@ const guiaSala = (() => {
     ctx.globalCompositeOperation='source-over';
     ctx.font=`${estilo.fontStyle} ${estilo.fontWeight} ${estilo.fontSize} ${estilo.fontFamily}`;
     const espaco=w-parseFloat(estilo.paddingLeft)-parseFloat(estilo.paddingRight);
-    // Canvas não herda font-variant-ligatures do CSS: desenha os glifos separados.
-    const medir=texto=>Array.from(texto).reduce((total,letra)=>total+ctx.measureText(letra).width,0);
-    let texto=el.textContent.trim();if(medir(texto)>espaco){while(texto.length&&medir(texto+'…')>espaco)texto=texto.slice(0,-1);texto+='…';}
-    ctx.textAlign='left';ctx.textBaseline='middle';let x=(w-medir(texto))/2;
-    for(const letra of Array.from(texto)){ctx.fillText(letra,x,h/2);x+=ctx.measureText(letra).width;}
+    // Medir e desenhar a frase inteira preserva as ligaduras da Vexa.
+    const medir=texto=>ctx.measureText(texto).width;
+    let texto=el.textContent.trim();
+    if(medir(texto)>espaco){
+      const letras=Array.from(texto);
+      while(letras.length && medir(letras.join('')+'…')>espaco) letras.pop();
+      texto=letras.join('')+'…';
+    }
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    ctx.fillText(texto,w/2,h/2);
     el.style.setProperty('--mascara-evento',`url("${canvas.toDataURL()}")`);
     mascaras.set(el,chave);
     }
@@ -8843,9 +8938,10 @@ const guiaSala = (() => {
 })();
 
 const trocasPalavrasEditor=new WeakMap();
-function trocarPalavraEditor(el,texto,indice) {
+function trocarPalavraEditor(el,texto,indice,animar=true) {
  const anterior=trocasPalavrasEditor.get(el);anterior?.animacao?.cancel();
  const estado={indice};trocasPalavrasEditor.set(el,estado);
+ if(!animar)return;
  if(!anterior||anterior.indice===indice||matchMedia('(prefers-reduced-motion: reduce)').matches){el.value=texto;return;}
  const sentido=indice>anterior.indice?1:-1;
  estado.animacao=el.animate([{opacity:1,translate:'0px'},{opacity:0,translate:sentido*12+'px'}],{duration:110,easing:'ease-in',fill:'forwards'});
@@ -8999,7 +9095,7 @@ function aplicarFiltroTipoManual(tipo) {
  clearTimeout(timerFiltroTipoManual);
  filtroTipoManualTemporario=tipo;
  const calendario=document.querySelector('#container-calendario-principal');
- calendario?.style.setProperty('--cor-exposicao-tipo', `var(--cor-${tipo})`);
+ calendario?.style.setProperty('--cor-exposicao-tipo', `var(--cor-tipo-${tipo},var(--cor-${tipo}))`);
  calendario?.classList.add('calendario-exposicao-tipo');
  renderizarExposicaoTiposSuavemente();iniciarAnimacaoDiasMultiplos();
  timerFiltroTipoManual=setTimeout(()=>{

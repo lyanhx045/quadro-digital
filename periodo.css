@@ -62,7 +62,8 @@
 .editor-nome-area .texto-sugestao:empty { display:none; }
 /* O input conserva o cursor nativo. A primeira coluna mantém o degradê
    alinhado ao fim do trecho, mesmo quando o texto é maior que o campo. */
-#painel-area .editor-nome-area[data-trecho] {
+#painel-area .editor-nome-area[data-trecho],
+#area-modal .editor-nome-area[data-trecho] {
   display:grid;
   grid-template-columns:fit-content(90%) minmax(0,max-content);
   justify-content:center;
@@ -376,7 +377,8 @@
   filter:url(#cutout);
   transform:rotate(-90deg);
 }
-:is(#dt-modal,#area-modal,#cor-modal,#tipo-modal) input {
+:is(#dt-modal,#area-modal,#cor-modal,#tipo-modal) input,
+#area-modal .editor-nome-area {
   height:37px;
   width:100%;
   padding:0;
@@ -564,18 +566,35 @@
 :is(#dt-modal,#area-modal,#cor-modal,#tipo-modal) input { user-select:text; }
 
 /* O nome pré-visualiza a cor do seletor sem alterar a atividade antes de aplicar. */
-#area-modal #area-nome {
+#area-modal .editor-nome-area {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  cursor: text;
   margin-bottom: var(--dt-espaco);
-  color: var(--cor-escolhida);
   letter-spacing: .18em;
-  text-transform: uppercase;
   padding-inline: 12px;
+}
+#area-modal .editor-nome-area:focus-within { outline-color: color-mix(in srgb, var(--cor-escolhida) 50%, transparent); }
+#area-modal .editor-nome-area[data-trecho]::before { visibility: hidden; }
+#area-modal .editor-nome-area .texto-sugestao {
+  color: var(--dt-suave);
+  opacity: .8;
+}
+#area-modal #area-nome {
+  grid-area: 1 / 1;
+  width: 0;
+  min-width: 100%;
+  background: none;
+  box-shadow: none;
+  outline: none;
+  letter-spacing: inherit;
+  color: var(--cor-escolhida);
+  text-transform: uppercase;
   text-overflow: ellipsis;
   text-shadow: 0 0 4px color-mix(in srgb, currentColor 24%, transparent);
-  transition: outline-color .2s;
 }
 #area-modal #area-nome::placeholder { color: inherit; font-size: inherit; opacity: 1; }
-#area-modal #area-nome:focus { outline-color: color-mix(in srgb, currentColor 50%, transparent); text-overflow: clip; }
+#area-modal #area-nome:focus { text-overflow: clip; }
 #area-modal[data-cores-extra] #area-nome {
   background-image: var(--faixa-extra), none;
   -webkit-background-clip: text, padding-box;
@@ -584,7 +603,7 @@
   text-shadow: none;
   caret-color: var(--dt-texto);
 }
-#area-modal[data-cores-extra] #area-nome:focus { outline-color: var(--cor-escolhida); }
+#area-modal[data-cores-extra] .editor-nome-area:focus-within { outline-color: var(--cor-escolhida); }
 @media (prefers-reduced-motion: reduce) {
   :is(#deslizador-bola, #seletor-disciplina-bola) svg { transition: none; }
 }

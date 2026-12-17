@@ -1,13 +1,17 @@
 // Tipos compartilhados pela turma. Um nome nunca é usado para montar HTML ou CSS.
 window.tiposAtividade = (() => {
   'use strict';
-  const padrao=['tarefa','projeto','teste','prova','evento'];
+  const iniciais=['Tarefa','Projeto','Teste','Prova','Evento'];
+  const padrao=iniciais.map(id=>id.toLowerCase());
   const proprios=new Map();
   const limpar=nome=>nome.trim().replace(/\s+/g,' ').normalize('NFC');
   const chaveNome=nome=>normalizarTexto(limpar(nome));
   const nomeCurto=tipo=>tipo.nome_curto || tipo.nome;
-  const chaves=()=>[...padrao,...proprios.keys()];
-  const porQuantidade=totais=>chaves().sort((a,b)=>totais[b]-totais[a]);
+  const chaves=()=>[...new Set([...padrao,...proprios.keys()])];
+  const corInicial=id=>window.corPersonalizada.hex(getComputedStyle(document.documentElement)
+    .getPropertyValue('--cor-'+id).split(',').map(Number));
+  // A ordenação estável parte sempre do catálogo, não da última área aberta.
+  const porQuantidade=(totais={})=>chaves().sort((a,b)=>(totais[b] ?? 0)-(totais[a] ?? 0));
   let turma, estilos, fecharAnterior, atualizarFormulario;
 
   function valido(valor) {
@@ -30,7 +34,7 @@ window.tiposAtividade = (() => {
     return totais;
   }
   function ordenarPorUso(opcoes) {
-    const totais=contarUsos();
+    const totais=window.areaAtividade.usosPorTipo(opcoes.closest('form'));
     const botoes=new Map(Array.from(opcoes.children,el=>[normalizarTexto(el.dataset.valor),el]));
     ordenarLista(opcoes,porQuantidade(totais).map(id=>botoes.get(id)).filter(Boolean));
   }
@@ -49,10 +53,13 @@ window.tiposAtividade = (() => {
       contraste:luminancia>.18?'#101318':'#fff'
     };
   }
-  function regras({id,cor}) {
+  function regras(tipo) {
+    const id=normalizarTexto(tipo.id), cor=tipo.cor;
+    // Renomear apenas a categoria ou a tag preserva os tons exatos do tema.
+    if (padrao.includes(id) && cor===corInicial(id)) return '';
     const c=tons(cor);
     return `:root {
-      --cor-${id}:${c.base};
+      --cor-tipo-${id}:${c.base};
       --jiesc-fundo-${id}:${c.suave};
       --jiesc-texto-${id}:${c.tinta};
       --jiesc-texto-${id}-inativo:${c.escuro};
@@ -62,11 +69,11 @@ window.tiposAtividade = (() => {
       --jiesc-texto-${id}:${c.suave};
       --jiesc-texto-${id}-inativo:${c.suave};
     }
-    .dia-${id} {
+    .grade-dias-mes .dia-${id} {
       --rgb1:var(--jiesc-texto-${id}) !important;
       --rgb2:var(--jiesc-fundo-${id}) !important;
     }
-    .${id} {
+    .opcao.${id}, .card-atividade.${id} {
       --cor-op:${c.tinta};
       --cor-op-claro:${c.suave};
       --brilho-tipo:${c.brilho};
@@ -86,14 +93,14 @@ window.tiposAtividade = (() => {
     estilos.textContent=[...proprios.values()].map(regras).join('\n');
   }
   function tipoValido(tipo) {
-    return tipo && /^tp-[0-9a-f]{16}$/.test(tipo.id) && typeof tipo.nome === 'string' &&
+    return tipo && (iniciais.includes(tipo.id) || /^tp-[0-9a-f]{16}$/.test(tipo.id)) && typeof tipo.nome === 'string' &&
       limpar(tipo.nome) && /^#[a-f0-9]{6}$/i.test(tipo.cor) &&
       (tipo.nome_curto == null || (typeof tipo.nome_curto === 'string' && !!limpar(tipo.nome_curto)));
   }
   function lerCatalogo(tipos) {
     turma = window._salaAtual?.id;
     proprios.clear();
-    for (const tipo of tipos) if (tipoValido(tipo)) proprios.set(tipo.id, tipo);
+    for (const tipo of tipos) if (tipoValido(tipo)) proprios.set(normalizarTexto(tipo.id), tipo);
     atualizarCores();
     atualizarFormulario?.();
   }
@@ -120,7 +127,7 @@ window.tiposAtividade = (() => {
         aviso.textContent = 'Não foi possível confirmar o tipo.';
         return null;
       }
-      proprios.set(tipo.id, tipo);
+      proprios.set(normalizarTexto(tipo.id), tipo);
       atualizarCores();
       return tipo;
     } catch {
@@ -130,17 +137,19 @@ window.tiposAtividade = (() => {
   }
 
   function editarTipo(origem,existentes,anterior,aoSalvar) {
-    const reservados=new Set(['selecione','criar tipo',...padrao,...existentes.map(chaveNome)]);
+    const chave=normalizarTexto(anterior?.id);
+    const reservados=new Set(['selecione','criar tipo',...padrao.filter(id=>id!==chave),...existentes.map(chaveNome)]);
     const nomes=dlg=>({
       nome:limpar(dlg.querySelector('#tipo-nome').value),
       nome_curto:limpar(dlg.querySelector('#tipo-nome-curto').value),
     });
     const tema=getComputedStyle(origem).getPropertyValue('--cor-principal-claro');
-    const usos=anterior ? contarUsos()[anterior.id] : 0;
+    const usos=anterior ? contarUsos()[chave] : 0;
     const avisoUso=usos ? 'Atualiza '+usos+(usos===1?' atividade.':' atividades.') : '';
     window.corPersonalizada.escolherTipo(origem,{
       titulo:anterior ? 'Editar tipo' : 'Criar tipo',
       inicial:anterior ? window.corPersonalizada.canais(anterior.cor) : tema.split(',').map(Number),
+      manterInicial:!!anterior,
       antes:'<div class="tipo-entrada">'+
         '<input id="tipo-nome" type="text" maxlength="20" required aria-label="Categoria" placeholder="Categoria" autocomplete="off" enterkeyhint="next" aria-describedby="tipo-aviso">'+
         '<input id="tipo-nome-curto" type="text" maxlength="8" required aria-label="Tag" placeholder="Tag" autocomplete="off" enterkeyhint="done" aria-describedby="tipo-aviso">'+
@@ -166,7 +175,8 @@ window.tiposAtividade = (() => {
         const curto=dlg.querySelector('#tipo-nome-curto');
         const {nome,nome_curto}=nomes(dlg);
         // Valores de tipos antigos, preenchidos via JavaScript, podem exceder maxlength.
-        const erroNome=nome.length>campo.maxLength ? 'A categoria aceita até 20 caracteres.' :
+        const legado=padrao.includes(chave) && nome===anterior.nome;
+        const erroNome=nome.length>campo.maxLength && !legado ? 'A categoria aceita até 20 caracteres.' :
           reservados.has(chaveNome(nome)) ? 'Essa categoria já está em uso.' :
           (campo.value && !nome ? 'Digite a categoria.' : '');
         const erroCurto=nome_curto.length>curto.maxLength ? 'A tag aceita até 8 caracteres.' :
@@ -203,7 +213,7 @@ window.tiposAtividade = (() => {
       const teclado=e.type==='keydown';
       if (teclado && e.key!==' ') return;
       if (!teclado) ignorarClique=false;
-      const alvo=e.target.closest('.opcao-personalizada, #menu-interno');
+      const alvo=e.target.closest('.opcao, #menu-interno');
       const opcao=obterOpcao(alvo);
       if (!opcao) return;
       if (teclado) {
@@ -252,7 +262,7 @@ window.tiposAtividade = (() => {
     externo.addEventListener('pointerdown',iniciar);
     externo.addEventListener('keydown',iniciar,true);
     externo.addEventListener('contextmenu',e=>{
-      if (obterOpcao(e.target.closest('.opcao-personalizada, #menu-interno'))) e.preventDefault();
+      if (obterOpcao(e.target.closest('.opcao, #menu-interno'))) e.preventDefault();
     });
     // No toque, o clique sintetizado ao soltar pode cair no diálogo já aberto.
     externo.addEventListener('touchend',e=>{
@@ -279,6 +289,7 @@ window.tiposAtividade = (() => {
     const opcoes=document.createElement('div');
     opcoes.className='tipo-escolhas';
     opcoes.append(...lista.children);
+    const originais=new Map();
     const novo=document.createElement('button');
     novo.type='button';
     novo.id='tipo-criar';
@@ -294,10 +305,7 @@ window.tiposAtividade = (() => {
     let selecionada;
     const opcoesAtivas=()=>[...opcoes.children].filter(o=>!o.hidden).concat(novo);
     const dica='Segure por 3 segundos para editar o tipo.';
-    const cancelarPressao=habilitarEdicao(externo,opcoes,alvo=>{
-      const opcao=alvo===botao ? selecionada : alvo;
-      return opcao?.classList.contains('opcao-personalizada') ? opcao : null;
-    },abrirEditor);
+    const cancelarPressao=habilitarEdicao(externo,opcoes,alvo=>alvo===botao ? selecionada : alvo,abrirEditor);
 
     function fora(e) { if (!externo.contains(e.target)) fechar(); }
     function fechar() {
@@ -324,8 +332,7 @@ window.tiposAtividade = (() => {
       campo.value=opcao.dataset.valor;
       texto.textContent=opcao.textContent;
       texto.title=opcao.textContent;
-      if (proprios.has(campo.value)) botao.setAttribute('aria-description',dica);
-      else botao.removeAttribute('aria-description');
+      botao.setAttribute('aria-description',dica);
       const estilo=getComputedStyle(opcao);
       botao.style.setProperty('--brilho-tipo',estilo.getPropertyValue('--brilho-tipo'));
       for (const chave of ['--cor-op','--cor-op-claro']) {
@@ -353,7 +360,8 @@ window.tiposAtividade = (() => {
       return opcao;
     }
     function abrirEditor(opcao=null) {
-      const anterior=proprios.get(opcao?.dataset.valor);
+      const id=opcao?.dataset.valor;
+      const anterior=proprios.get(normalizarTexto(id)) || originais.get(id);
       const existentes=[...opcoes.children].filter(o=>o!==opcao).map(o=>o.textContent);
       botao.focus({preventScroll:true});
       fechar();
@@ -363,7 +371,13 @@ window.tiposAtividade = (() => {
         if (opcao===selecionada) selecionar(opcao);
       });
     }
-    for (const opcao of opcoes.children) habilitarBotao(opcao);
+    for (const opcao of opcoes.children) {
+      const id=opcao.dataset.valor, chave=normalizarTexto(id);
+      originais.set(id,{id,nome:opcao.textContent,nome_curto:id,cor:corInicial(chave)});
+      opcao.classList.add(chave);
+      rotularOpcao(opcao,opcao.textContent);
+      habilitarBotao(opcao);
+    }
     atualizarFormulario = () => {
       if (!externo.isConnected) return;
       const existentes = new Map(Array.from(opcoes.children, opcao => [opcao.dataset.valor,opcao]));
@@ -413,13 +427,22 @@ window.tiposAtividade = (() => {
   }
 
   function rotular(card,valor,mostrarNome=true) {
-    const tipo=proprios.get(valor);
+    const tipo=proprios.get(normalizarTexto(valor));
     card.toggleAttribute('data-tipo-personalizado',!!tipo);
     const etiqueta=card.querySelector('.tag-tipo');
     if (!tipo) {
       etiqueta.removeAttribute('title');
       etiqueta.removeAttribute('aria-label');
       return;
+    }
+    // Quando a tag é editável, a matéria também precisa caber ao lado dela.
+    const area=card.querySelector('.card-materia');
+    if (area && !area.childElementCount) {
+      const nome=document.createElement('span');
+      nome.className='nome-area-personalizado';
+      nome.textContent=nome.title=area.textContent;
+      nome.style.setProperty('--letras-area',nome.textContent.length || 1);
+      area.replaceChildren(nome);
     }
     if (mostrarNome) etiqueta.textContent=nomeCurto(tipo);
     etiqueta.title=tipo.nome;
@@ -436,8 +459,8 @@ window.tiposAtividade = (() => {
       if (!linha) {
         linha=existentes.get('manual-evento').cloneNode(true);
         linha.id='manual-'+id;
-        linha.style.setProperty('--cor-manual-tipo','var(--cor-'+id+')');
       }
+      linha.style.setProperty('--cor-manual-tipo','var(--cor-tipo-'+id+',var(--cor-'+id+'))');
       const nome=proprios.get(id)?.nome;
       if (nome && linha.title!==nome) {
         linha.querySelector('.t-nome-tipo-manual').textContent=nome;
