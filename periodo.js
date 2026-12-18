@@ -28,7 +28,11 @@
     const agora=new Date();
     return Date.UTC(agora.getFullYear(),agora.getMonth(),agora.getDate());
   };
-  const dataCurta=(a,b) => rotuloPeriodoJiesc({data:br(a),data_fim:iso(b)});
+  function dataCurta(a,b,repeticao) {
+    const rotulo=rotuloPeriodoJiesc({data:br(a),data_fim:iso(b)});
+    if (repeticao==='mensal') return rotulo.replace(/\/\d{2}/g,'/XX')+'/XXXX';
+    return repeticao==='anual' ? rotulo+'/XXXX' : rotulo;
+  }
   const avisoLimite = 'O limite é de '+LIMITE+' dias.';
 
   function rotular(card, item, proxima=false) {
@@ -131,7 +135,7 @@
     const animacoes = [];
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return animacoes;
     campos.forEach((campo, i) => {
-      if (campo.value === anteriores[i]) return;
+      if (campo.value === anteriores[i] || campo.hasAttribute('data-mascarado')) return;
       campo.getAnimations().forEach(a => a.cancel());
       const slot = campo.parentElement;
       slot.querySelectorAll('.numero-data-anterior').forEach(el => el.remove());
@@ -152,6 +156,8 @@
     if (!campo || campo.querySelector('.dt-abrir')) return;
     const input=campo.querySelector('.entrada-data');
     const campos=['dia','mes','ano'].map(id);
+    const detalhes=form.querySelector('#entrada-detalhes');
+    let repeticao=null;
     const fim=document.createElement('input');
     fim.type='hidden';fim.name='data_fim';fim.id='data-fim';
     fim.value=item?.data_fim||'';
@@ -171,6 +177,23 @@
     input.append(resumo);
     input.before(abrir);
     campo.append(fim);
+    // A máscara é só visual. Os inputs guardam a data inicial para editar, salvar e validar.
+    function atualizarRepeticao() {
+      const tipo=Recorrencia.frequencia(detalhes.value);
+      const nova=tipo==='mensal'||tipo==='anual' ? tipo : null;
+      if (nova===repeticao) return;
+      repeticao=nova;
+      for (const el of campos.slice(1)) {
+        const ocultar=repeticao==='mensal'||(repeticao==='anual'&&el.id==='ano');
+        el.toggleAttribute('data-mascarado',ocultar);
+        if (ocultar) el.setAttribute('aria-description','Repetição '+repeticao+'. Edite a data de referência.');
+        else el.removeAttribute('aria-description');
+      }
+      resumo.classList.toggle('dt-recorrente',!!repeticao);
+      desenhar();
+    }
+    detalhes.addEventListener('input',atualizarRepeticao);
+    atualizarRepeticao();
     function desenhar() {
       const [a,b]=datasAtuais();
       const periodo=periodoValido(a,b);
@@ -181,11 +204,11 @@
       abrir.dataset.dica=periodo?'editar período':'escolher data';
       abrir.setAttribute('aria-label',periodo?'Editar período':'Escolher data única ou múltipla');
       if (periodo) {
-        const curto=dataCurta(a,b);
+        const curto=dataCurta(a,b,repeticao);
         resumo.querySelector('.dt-rotulo').textContent=curto;
         resumo.querySelector('.dt-dias').textContent=dias(a,b)+' dias';
         resumo.classList.toggle('dt-meses',mes(a)!==mes(b));
-        resumo.dataset.dica=br(a)+' a '+br(b);
+        resumo.dataset.dica=repeticao ? curto : br(a)+' a '+br(b);
         resumo.setAttribute('aria-label','Editar período de '+br(a)+' a '+br(b)+', '+dias(a,b)+' dias');
       }
       for(const seta of input.querySelectorAll('.seta-data')){

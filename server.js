@@ -717,18 +717,17 @@ async function enviarLembreteUnico(atividade, evento, hoje) {
 }
 
 async function* atividadesParaLembrete(amanha, daquiTresDias) {
-  // Inclui séries iniciadas no passado. A ocorrência precisa começar no dia do aviso.
+  // O ano cadastrado pode estar no futuro. Só avisamos ocorrências de amanhã ou em três dias.
   const filtro = [
     `data.in.(${amanha},${daquiTresDias})`,
-    'descricao_detalhes.ilike.*!semanal*',
-    'descricao_detalhes.ilike.*!mensal*',
+    `and(data.lte.${daquiTresDias},or(descricao_detalhes.ilike.*!semanal*,descricao_detalhes.ilike.*!mensal*))`,
     'descricao_detalhes.ilike.*!anual*',
   ].join(',');
   const referencia = Recorrencia.dia(amanha);
   const lote = 500;
   for (let inicio = 0; ; inicio += lote) {
     const {data, error} = await supabase.from('atividades').select(CAMPOS_AVISO)
-      .lte('data', daquiTresDias).or(filtro).order('id').range(inicio, inicio + lote - 1);
+      .or(filtro).order('id').range(inicio, inicio + lote - 1);
     if (error) throw error;
     for (const item of data) {
       const atividade = Recorrencia.proxima(item, referencia, false);

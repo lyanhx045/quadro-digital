@@ -1,4 +1,4 @@
-const CACHE = 'quadro-15de7d96d15c';
+const CACHE = 'quadro-5eaf1872c232';
 
 const ARQUIVOS_OFFLINE = [
   '/Vexa.ttf?v=5c94e617cc8e',
@@ -9,14 +9,14 @@ const ARQUIVOS_OFFLINE = [
   '/giro-mais.js?v=8e419a527ffd',
   '/dicas.js?v=43f3d1a65d26',
   '/dicas.css?v=d14dee76b87e',
-  '/recorrencia.js?v=0876d8e292a2',
-  '/periodo.css?v=953876e96324',
+  '/recorrencia.js?v=ab444f3f794c',
+  '/periodo.css?v=60ea1d403380',
   '/aparencia.css?v=02147714a1b9',
   '/tipo.css?v=aa50a90b9364',
   '/aparencia.js?v=fee43d556ab8',
   '/area.js?v=02e73cd1a38f',
   '/tipo.js?v=f6202994d5ca',
-  '/periodo.js?v=f7a09f376da0',
+  '/periodo.js?v=8eaca46b1857',
   '/chocolate-atividade.js?v=5c01bba79684',
   '/chocolate-atividade.css?v=ef7a657c571d',
   '/chocolate-sabores.js?v=425675ea6340',
@@ -53,7 +53,7 @@ const ARQUIVOS_OFFLINE = [
   '/horario-professores.css?v=6ff3cb13e060',
   '/horario-professores.js?v=7247056a5fa5',
   '/index.html',
-  '/index.css?v=aeb30a5f7c77',
+  '/index.css?v=6ea7aa7771cf',
   '/index.js?v=f707ef5b245f',
   '/manifest.json',
   '/icons/notificacao-192.png',

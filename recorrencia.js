@@ -52,23 +52,24 @@ const Recorrencia = (() => {
   function primeiroInicio(regra, referencia) {
     const {inicio, tipo, duracao} = regra;
     if (inicio == null || referencia == null || referencia > LIMITE) return null;
-    if (referencia <= inicio) return inicio;
+    // A data anual fixa o dia e o mês, sem limitar o primeiro ano da série.
+    if (referencia <= inicio && tipo !== 'anual') return inicio;
     if (!tipo) return null;
     if (tipo === 'semanal') {
       const t = inicio + Math.ceil((referencia - inicio) / (7 * DIA)) * 7 * DIA;
       return t + duracao <= LIMITE ? t : null;
     }
 
-    const origem = new Date(inicio);
+    const candidata = new Date(inicio);
     const alvo = new Date(referencia);
-    const diaOriginal = origem.getUTCDate();
+    const diaOriginal = candidata.getUTCDate();
     const anual = tipo === 'anual';
-    let ano = alvo.getUTCFullYear();
-    let mes = anual ? origem.getUTCMonth() : alvo.getUTCMonth();
+    let ano = Math.max(1, alvo.getUTCFullYear());
+    let mes = anual ? candidata.getUTCMonth() : alvo.getUTCMonth();
     while (ano <= 9999) {
-      const t = Date.UTC(ano, mes, diaOriginal);
-      // Date.UTC normaliza 31/04 para 01/05. Descarte esse mês sem perder o dia original.
-      if (t >= referencia && new Date(t).getUTCDate() === diaOriginal) {
+      const t = candidata.setUTCFullYear(ano, mes, diaOriginal);
+      // Descarte datas normalizadas, como 31/04 ou 29/02 em ano não bissexto.
+      if (t >= referencia && candidata.getUTCDate() === diaOriginal) {
         return t + duracao <= LIMITE ? t : null;
       }
       if (anual) ano++;
@@ -78,7 +79,7 @@ const Recorrencia = (() => {
   }
 
   function inicioEm(r, referencia) {
-    if (referencia == null || r.inicio == null || referencia < r.inicio) return null;
+    if (referencia == null || r.inicio == null) return null;
     // Em períodos semanais sobrepostos, mostre uma só vez a ocorrência mais recente.
     const alcance = r.tipo === 'semanal' ? Math.min(r.duracao, 6 * DIA) : r.duracao;
     const t = primeiroInicio(r, referencia - alcance);
