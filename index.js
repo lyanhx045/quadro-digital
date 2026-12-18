@@ -654,7 +654,7 @@ async function _abrirAtividadeNotificacaoPendente() {
       return _abrirCalendarioInicialNotificacao();
     }
 
-    const titulo = card.querySelector('.card-titulo');
+    const titulo = card.querySelector('button.card-titulo');
     if (!card.classList.contains('aberto')) titulo?.click();
     card.classList.add('atividade-destacada-notificacao');
     card.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1665,12 +1665,18 @@ function dataParaAbrirAtividade(item, ocorrencia) {
   return indicada?.data || Recorrencia.proxima(item, hojeCivil())?.data || item.data;
 }
 
-function _contarCaracteresUteis(texto, ignorarComandos = false) {
-  let valor = String(texto || '');
-  if (ignorarComandos) {
-    valor = Recorrencia.semComandos(valor).replace(/!(?:halloween|minecraft|chocolate)\b/gi, '');
-  }
-  return valor.replace(/\s/g, '').length;
+function _contarCaracteresUteis(texto) {
+  return String(texto || '').replace(/\s/g, '').length;
+}
+
+// O valor original continua disponível para a edição e as regras de repetição.
+function analisarDetalhes(texto) {
+  const original = String(texto || '');
+  const base = /!chocolate\b/i.test(original) && window._lerChocolate
+    ? window._lerChocolate(original).texto : original;
+  const limpo = Recorrencia.semComandos(base).replace(/!(?:halloween|minecraft|chocolate)\b/gi, '').trim();
+  const semDescricao = limpo === '.' && /(?:^|\s)\.(?:\s|$)/.test(original);
+  return { semDescricao, caracteres: semDescricao ? 0 : _contarCaracteresUteis(limpo) };
 }
 
 function formatarLinksDescricao(html, classe) {
@@ -4732,7 +4738,7 @@ function _inicializarLogicaFormulario(itemEdicao, dataEscolhida) {
     const painelArquivos = desc.querySelector('#painel-arquivos-anexados');
     function atualizarEstadoBotaoAnexo() {
       const temArq = state.atual.arquivos.length > 0;
-      const temTxt = titulo.value.trim().length > 0 || _contarCaracteresUteis(detalhes.value, true) > 0;
+      const temTxt = titulo.value.trim().length > 0 || analisarDetalhes(detalhes.value).caracteres > 0;
       btnAnexo.classList.toggle('tem-descricao', temTxt || temArq);
       btnAnexo.classList.toggle('tem-arquivos', temArq);
       marcador.value = temArq ? '1' : '0';
@@ -5033,7 +5039,8 @@ function _inicializarLogicaFormulario(itemEdicao, dataEscolhida) {
     if (!window.tiposAtividade.valido(dados.tipo)) erros.push('.campo-tipo');
     if (!window.datasAtividade.validar(dados)) erros.push('.campo-data');
     if (_contarCaracteresUteis(dados['entrada-titulo']) < 5) erros.push('#entrada-titulo');
-    if (_contarCaracteresUteis(dados['entrada-detalhes'], true) < 10) erros.push('#entrada-detalhes');
+    const detalhes = analisarDetalhes(dados['entrada-detalhes']);
+    if (!detalhes.semDescricao && detalhes.caracteres < 10) erros.push('#entrada-detalhes');
     return erros;
   }
 
@@ -5963,6 +5970,7 @@ function _vincularPreviaManual(overlay, signal) {
   const tituloEl   = overlay.querySelector('#manual-preview-titulo');
   const detalhesEl = overlay.querySelector('#manual-preview-detalhes');
   if (!card) return;
+  const caixaDetalhes = detalhesEl.closest('.card-detalhes');
 
   // Lê os campos do formulário que está aberto em conteudo-tipo
   function lerCampos() {
@@ -6029,8 +6037,15 @@ function _vincularPreviaManual(overlay, signal) {
 
     const detInput = blocoAtivo ? blocoAtivo.querySelector('#entrada-detalhes') : null;
     const detVal = detInput ? detInput.value.trim() : '';
-    if (detalhesEl) {
-      if (_contarCaracteresUteis(detVal,true)>0) {
+    const { semDescricao, caracteres } = analisarDetalhes(detVal);
+    card.classList.toggle('sem-descricao', semDescricao);
+    tituloEl.disabled = semDescricao;
+    if (semDescricao) {
+      card.classList.remove('aberto');
+      caixaDetalhes.remove();
+    } else {
+      if (!caixaDetalhes.parentNode) card.querySelector('.card-pontos-tipo').after(caixaDetalhes);
+      if (caracteres > 0) {
         detalhesEl.innerHTML = formatarTextoDescricao(detVal);
         detalhesEl.style.opacity = '';
         detalhesEl.style.fontStyle = '';
@@ -6055,22 +6070,14 @@ function _vincularPreviaManual(overlay, signal) {
         (card.querySelector('.paleta-frente') || card).appendChild(anexosPrevia);
       }
       card.classList.add('estado-com-anexo');
-      anexosPrevia.innerHTML = arquivosAtivos.map(arq => {
-        const nome = arq.name || 'anexo';
-        const ext = nome.split('.').pop().toUpperCase().substring(0, 4);
-        return `
-          <div class="card-arquivo-anexo" style="pointer-events:none">
-            <div class="icone-arquivo-anexo">${ext}</div>
-            <div class="nome-arquivo-anexo" data-dica-corte>${nome}</div>
-            <div class="tamanho-arquivo-anexo">Anexo</div>
-          </div>`;
-      }).join('');
+      anexosPrevia.innerHTML = arquivosAtivos.map(arq => htmlAnexoCard(arq.name || 'anexo')).join('');
     } else {
       if (anexosPrevia) { anexosPrevia.remove(); }
       card.classList.remove('estado-com-anexo');
     }
 
     window.areaAtividade.rotular(card, {area, ...window.areaAtividade.valores(textoMateria)});
+    if (arquivosAtivos.length) atualizarAlturasCardsAtividade([card]);
 
     // Atualiza altura do card-detalhes (limitado a 15 vezes --valor-vh)
     const detDiv = card.querySelector('.card-detalhes');
@@ -6932,6 +6939,8 @@ function observarAnimacoesCard(card) {
   const pontos = card.querySelector('.card-pontos-tipo');
   const estado = {pausa: null, inicio: null, medido: false};
   efeitosDosCards.set(card, estado);
+  visibilidadeDosCards.observe(card);
+  if (!pontos) return;
   // O atraso negativo é compartilhado pelos quatro pontos. Compensa só
   // o tempo recolhido, sem reiniciar o ciclo a cada abertura.
   pontos.addEventListener('transitionrun', e => {
@@ -6948,7 +6957,6 @@ function observarAnimacoesCard(card) {
       pontos.setAttribute('data-recolhido', '');
     }
   });
-  visibilidadeDosCards.observe(card);
   return pontos;
 }
 
@@ -6964,6 +6972,8 @@ function definirTituloCard(card, texto) {
   const botao = card.querySelector('.card-titulo');
   botao.textContent = texto;
   const pontos = observarAnimacoesCard(card);
+  if (card.classList.contains('sem-descricao')) return;
+  botao.addEventListener('click', () => _alternarDetalhesCard(card));
   const conteudo = card.querySelectorAll('.card-detalhes, .lista-anexos-card');
   const sincronizar = () => {
     const aberto = card.classList.contains('aberto');
@@ -7012,60 +7022,60 @@ function _alternarDetalhesCard(card) {
   card.classList.add('aberto');
 }
 
-function criarCardAtividadeProxima(item) {
+function htmlAnexoCard(nome, caminho = null) {
+  const ext = nome.split('.').pop().toUpperCase().substring(0, 4);
+  const conteudo = `
+    <div class="icone-arquivo-anexo">${_escapeHtmlManual(ext)}</div>
+    <div class="nome-arquivo-anexo" data-dica-corte>${_escapeHtmlManual(nome)}</div>
+    <div class="tamanho-arquivo-anexo">Anexo</div>`;
+  if (caminho == null) return `<div class="card-arquivo-anexo" style="pointer-events:none">${conteudo}</div>`;
+  return `<button class="card-arquivo-anexo" type="button" data-path="${_escapeHtmlManual(caminho)}">${conteudo}</button>`;
+}
+
+function montarCardAtividade(item, proxima) {
   const card = document.createElement('div');
   if (item.id != null) card.dataset.itemId = String(item.id);
-  const area = (normalizarTexto(item.area) === 'integrado' ? 'integrado' : normalizarTexto(item.area));
+  const area = normalizarTexto(item.area);
   const tipo = normalizarTexto(item.tipo);
-  const temAnexo = item.anexo && item.arquivos && item.arquivos.length > 0;
+  const arquivos = item.anexo ? (item.arquivos || []).filter(Boolean) : [];
+  const { semDescricao } = analisarDetalhes(item.descricao_detalhes);
 
-  let htmlAnexos = '';
-  if (temAnexo) {
-    htmlAnexos = `
-      <div class="lista-anexos-card">
-        ${item.arquivos.map(p => {
-          const nomeArquivo = (p || '').split('/').pop() || 'anexo';
-          const ext = nomeArquivo.split('.').pop().toUpperCase().substring(0, 4);
-          return `
-            <button class="card-arquivo-anexo" type="button" data-path="${p}">
-              <div class="icone-arquivo-anexo">${ext}</div>
-              <div class="nome-arquivo-anexo" data-dica-corte>${nomeArquivo}</div>
-              <div class="tamanho-arquivo-anexo">Anexo</div>
-            </button>`;
-        }).join('')}
-      </div>`;
-  }
-
-  card.className = `card-atividade ${area} ${tipo} ${temAnexo ? 'estado-com-anexo' : ''}`;
+  card.className = `card-atividade ${area} ${tipo}`;
+  card.classList.toggle('estado-com-anexo', arquivos.length > 0);
+  card.classList.toggle('sem-descricao', semDescricao);
   card.innerHTML = `
-    <div class="tag-tipo ${tipo}">${item.data.substring(0, 5)}</div>
-    <div class="card-materia">${item.area || 'GERAL'}</div>
+    <div class="tag-tipo"></div>
+    <div class="card-materia"></div>
     <div class="card-prof"></div>
-    <button class="card-titulo" type="button"></button>
-    <div class="card-pontos-tipo"><div id="p1"></div><div id="p2"></div><div id="p3"></div><div id="p4"></div></div>
-    <div class="card-detalhes"><div class="texto-detalhes">${formatarTextoDescricao(item.descricao_detalhes || '')}</div></div>
-    ${htmlAnexos}
+    ${semDescricao ? '<div class="card-titulo"></div>' : `
+      <button class="card-titulo" type="button"></button>
+      <div class="card-pontos-tipo"><div id="p1"></div><div id="p2"></div><div id="p3"></div><div id="p4"></div></div>
+      <div class="card-detalhes"><div class="texto-detalhes">${formatarTextoDescricao(item.descricao_detalhes || '')}</div></div>`}
+    ${arquivos.length ? `<div class="lista-anexos-card">${arquivos.map(caminho =>
+      htmlAnexoCard(caminho.split('/').pop() || 'anexo', caminho)).join('')}</div>` : ''}
   `;
 
+  const etiqueta = card.querySelector('.tag-tipo');
+  etiqueta.className = 'tag-tipo ' + tipo;
+  etiqueta.textContent = proxima ? item.data.substring(0, 5) : item.tipo || 'Outros';
+  card.querySelector('.card-materia').textContent = item.area || 'GERAL';
   mostrarAutorNoCard(card.querySelector('.card-prof'), item.professor, item.prefixo_autor);
-  window.datasAtividade.rotular(card,item,true);
-  window.tiposAtividade.rotular(card,item.tipo,!!periodoJiesc(item));
-  definirTituloCard(card, item.descricao_titulo || 'sem título');
-  window.areaAtividade.rotular(card,item);
-  card.querySelector('.card-titulo').addEventListener('click', function () {
-    _alternarDetalhesCard(card);
-  });
+  window.datasAtividade.rotular(card, item, proxima);
+  window.tiposAtividade.rotular(card, item.tipo, !proxima || !!periodoJiesc(item));
+  definirTituloCard(card, item.descricao_titulo || (proxima ? 'sem título' : 'Sem título'));
+  window.areaAtividade.rotular(card, item);
 
-  if (temAnexo) {
-    card.querySelectorAll('.card-arquivo-anexo').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        try { await abrirAnexoNoVisualizador(btn.getAttribute('data-path')); }
-        catch(e) { console.error(e); alert(e.message); }
-      });
+  for (const btn of card.querySelectorAll('.card-arquivo-anexo')) {
+    btn.addEventListener('click', async () => {
+      try { await abrirAnexoNoVisualizador(btn.dataset.path); }
+      catch (e) { console.error(e); alert(e.message); }
     });
   }
-
   return card;
+}
+
+function criarCardAtividadeProxima(item) {
+  return montarCardAtividade(item, true);
 }
 
 function renderizarListaAtividadesProximas() {
@@ -7450,66 +7460,9 @@ function renderizarListaAtividadesDia(itensDia = atividadesDaData(dataSelecionad
 
 // ── Cards do dia ─────────────────────────────────────────
 function criarCardAtividadeDia(item) {
-  const card = document.createElement('div');
-  const area = (normalizarTexto(item.area) === 'integrado' ? 'integrado' : normalizarTexto(item.area));
-  const tipo = normalizarTexto(item.tipo);
-  const temAnexo = item.anexo && item.arquivos && item.arquivos.length > 0;
-
-  let htmlAnexos = '';
-  if (temAnexo) {
-    htmlAnexos = `
-      <div class="lista-anexos-card">
-        ${item.arquivos.map(p => {
-          const nomeArquivo = (p || '').split('/').pop() || 'anexo';
-          const ext = nomeArquivo.split('.').pop().toUpperCase().substring(0, 4);
-          return `
-            <button class="card-arquivo-anexo" type="button" data-path="${p}">
-              <div class="icone-arquivo-anexo">${ext}</div>
-              <div class="nome-arquivo-anexo" data-dica-corte>${nomeArquivo}</div>
-              <div class="tamanho-arquivo-anexo">Anexo</div>
-            </button>
-          `;
-        }).join('')}
-      </div>
-    `;
-  }
-
-  card.className = `card-atividade ${area} ${tipo} ${temAnexo ? 'estado-com-anexo' : ''}`;
-  // Guarda o id do registro para o modo editar conseguir recuperar o item
-  if (item.id != null) card.dataset.itemId = String(item.id);
-  card.innerHTML = `
-    <div class="tag-tipo ${tipo}">${item.tipo || 'Outros'}</div>
-    <div class="card-materia">${item.area || 'GERAL'}</div>
-    <div class="card-prof"></div>
-    <button class="card-titulo" type="button"></button>
-    <div class="card-pontos-tipo"><div id="p1"></div><div id="p2"></div><div id="p3"></div><div id="p4"></div></div>
-    <div class="card-detalhes"><div class="texto-detalhes">${formatarTextoDescricao(item.descricao_detalhes || '')}</div></div>
-    ${htmlAnexos}
-  `;
-
-  mostrarAutorNoCard(card.querySelector('.card-prof'), item.professor, item.prefixo_autor);
-  window.datasAtividade.rotular(card,item);
-  window.tiposAtividade.rotular(card,item.tipo);
-  definirTituloCard(card, item.descricao_titulo || 'Sem título');
-  window.areaAtividade.rotular(card,item);
-  // Interceptação do editor (modos editar / apagar) — tem prioridade sobre tudo
-  card.addEventListener('click', (e) => {
-    _interceptarCliqueCalendarioEditor(e);
-  }, true); // capture=true para rodar antes dos filhos
-
-  card.querySelector('.card-titulo').addEventListener('click', function () {
-    _alternarDetalhesCard(card);
-  });
-
-  if (temAnexo) {
-    card.querySelectorAll('.card-arquivo-anexo').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        try { await abrirAnexoNoVisualizador(btn.getAttribute('data-path')); }
-        catch(e) { console.error(e); alert(e.message); }
-      });
-    });
-  }
-
+  const card = montarCardAtividade(item, false);
+  // Editar e apagar continuam disponíveis mesmo nos cards sem descrição.
+  card.addEventListener('click', _interceptarCliqueCalendarioEditor, true);
   containerAtividades.appendChild(card);
 }
 
@@ -7525,9 +7478,9 @@ function atualizarAlturasCardsAtividade(cards = document.querySelectorAll('.card
       if (!estado.medido) continue;
     }
     const detalhes = card.querySelector('.card-detalhes');
-    if (!detalhes) continue;
     const anexos = card.querySelector('.lista-anexos-card');
-    const altura = Math.min(detalhes.scrollHeight, maxH) + 'px';
+    if (!detalhes && !anexos) continue;
+    const altura = Math.min(detalhes?.scrollHeight || 0, maxH) + 'px';
     medidas.push({card, altura, anexos, rolagem: anexos && anexos.scrollWidth > anexos.clientWidth});
   }
   for (const {card, altura, anexos, rolagem} of medidas) {
@@ -8086,7 +8039,9 @@ const guiaSala = (() => {
         const painel = await prepararDia(estado);
         if (atual !== estado) return null;
         if (!estado.diaDemonstrado) return painel;
-        const card = [...document.querySelectorAll('#lista-atividades-dia .card-atividade')].find(el => el.dataset.itemId === estado.atividadeGuia?.id) || buscar('#lista-atividades-dia .estado-com-anexo') || buscar('#lista-atividades-dia .card-atividade');
+        const exemplos = [...document.querySelectorAll('#lista-atividades-dia .card-atividade:not(.sem-descricao)')];
+        const card = exemplos.find(el => el.dataset.itemId === estado.atividadeGuia?.id)
+          || exemplos.find(el => el.classList.contains('estado-com-anexo')) || exemplos[0];
         if (card) {
           estado.cardDetalhesGuia = card;
           const detalhes = card.querySelector('.card-detalhes');

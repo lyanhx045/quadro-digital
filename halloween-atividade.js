@@ -86,7 +86,11 @@ ajustarFioMarcado();
   const teia=document.createElement('span');teia.className='decoracao-teia';teia.setAttribute('aria-hidden','true');teia.innerHTML=HW_CONFIG.teia;card.append(teia);requestAnimationFrame(()=>{if(card.isConnected)prepararTeia(card,teia);});
   let abrindo=false;
   const titulo=card.querySelector('.card-titulo');titulo.addEventListener('click',()=>{abrindo=!card.classList.contains('aberto');},true);
-  titulo.addEventListener('click',()=>{if(!card.classList.contains('hw-mistura'))return;if(abrindo){abertos.add(card);atualizarTema();mostrarFantasma(card);}else{abertos.delete(card);fecharFantasma();atualizarTema();}});
+  titulo.addEventListener('click',()=>{
+   if(!card.classList.contains('hw-mistura') || card.classList.contains('sem-descricao'))return;
+   if(abrindo){abertos.add(card);atualizarTema();mostrarFantasma(card);}
+   else{abertos.delete(card);fecharFantasma();atualizarTema();}
+  });
   const pontos=[...card.querySelectorAll('.card-pontos-tipo>div')],timers=[];animacoesPontos.set(card,timers);
   for(const ponto of pontos){const piscar=()=>{if(!card.isConnected)return;if(card.classList.contains('hw-mistura')){const aceso=Math.random()>.4;ponto.style.backgroundColor=aceso?'var(--cor-mais-clara)':'var(--cor-escura)';ponto.style.boxShadow=aceso?'0 0 5px var(--cor-clara)':'none';}timers.push(setTimeout(piscar,450+Math.random()*1150));if(timers.length>12)timers.splice(0,timers.length-12);};timers.push(setTimeout(piscar,0));}
   card.dataset.hwTema=atualizarTema()?'claro':'escuro';return card;

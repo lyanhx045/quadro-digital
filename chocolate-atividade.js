@@ -5,8 +5,6 @@
  const listas = new WeakMap(), vinculados = new WeakSet(), timers = new WeakMap();
  const formato = formatarTextoDescricao;
  formatarTextoDescricao = texto => formato(typeof texto === 'string' ? _lerChocolate(texto).texto : texto);
- const contar = _contarCaracteresUteis;
- _contarCaracteresUteis = (texto,ignorarComandos=false) => contar(ignorarComandos?_lerChocolate(texto).texto:texto,ignorarComandos);
  function remover(card) {
   clearTimeout(timers.get(card));timers.delete(card);
   window._fecharSaboresChocolate(card);

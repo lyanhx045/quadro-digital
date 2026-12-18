@@ -15,6 +15,20 @@ test('reconhece comandos inteiros nos detalhes e preserva o restante do texto', 
   assert.equal(R.semComandos('Manter  espaços\nem outra linha'), 'Manter  espaços\nem outra linha');
 });
 
+test('o ponto sem descrição preserva a repetição e os anexos nas próximas ocorrências', () => {
+  const item = { id: 7, data: '2026-12-18', descricao_detalhes: '.', anexo: true, arquivos: ['guia.pdf'] };
+  const amanha = R.dia('2026-12-19');
+  assert.equal(R.proxima(item, amanha), null);
+  for (const [comando, data] of [['!anual', '2027-12-18'], ['!mensal', '2027-01-18'], ['!semanal', '2026-12-25']]) {
+    item.descricao_detalhes = '. ' + comando;
+    const proxima = R.proxima(item, amanha);
+    assert.equal(proxima.data, data);
+    assert.equal(proxima.descricao_detalhes, item.descricao_detalhes);
+    assert.equal(R.semComandos(proxima.descricao_detalhes), '.');
+    assert.deepEqual(R.noDia(item, R.dia(data)).arquivos, item.arquivos);
+  }
+});
+
 test('uma atividade simples não se repete, e o período termina no último dia inclusive', () => {
   const item = atividade('2026-12-29', '', '2027-01-02');
   assert.equal(R.noDia(item, R.dia('2026-12-28')), null);

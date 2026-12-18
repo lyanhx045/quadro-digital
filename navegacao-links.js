@@ -93,7 +93,7 @@
      }
      if(item){
       const card=document.querySelector('.card-atividade[data-item-id="'+CSS.escape(String(item.id))+'"]');
-      card?.querySelector('.card-titulo')?.click();
+      card?.querySelector('button.card-titulo')?.click();
       card?.scrollIntoView({block:'nearest'});
      }
     }

@@ -1,6 +1,6 @@
 /* a cor que falta é preenchida com outra da própria paleta. */
 .card-atividade[data-paleta] {
-  --centro-titulo: 25.25px;
+  --centro-titulo: calc(25.25px + var(--faixa-anexos, 0px));
   isolation: isolate;
 }
 

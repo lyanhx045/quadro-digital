@@ -1452,6 +1452,25 @@ body {
   opacity: 1;
 }
 
+/* Sem descrição, o cabeçalho permanece no lugar e os anexos ficam à vista. */
+.card-atividade.sem-descricao.estado-com-anexo {
+  --faixa-anexos: calc(74.5px + 8.5px);
+  height: calc(88.5px + var(--faixa-anexos));
+}
+
+.card-atividade.sem-descricao:has(.lista-anexos-card.estado-scroll-horizontal) {
+  --faixa-anexos: calc(74.5px + 8.5px + 10px);
+}
+
+.card-atividade.sem-descricao .card-titulo {
+  bottom: var(--faixa-anexos, 0px);
+  cursor: inherit;
+  font-weight: 700;
+  text-align: center;
+}
+
+.card-atividade.sem-descricao .card-pontos-tipo { display: none; }
+
 /* Estado aberto */
 .card-atividade.aberto {
   height: calc(var(--detalhes-height) + 33.5px + 17px + 8.5px + 11.75px);
@@ -1787,7 +1806,7 @@ body {
   margin-bottom: calc(74.5px + 15px + 10px);
 }
 
-.card-atividade.aberto .lista-anexos-card {
+.card-atividade:is(.aberto, .sem-descricao) .lista-anexos-card {
   opacity: 1;
   transform: scale(1) translateY(0);
 }
