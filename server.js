@@ -43,60 +43,10 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-const SEGREDO_SESSAO = crypto
-  .createHash('sha256')
-  .update(`${process.env.SUPABASE_SERVICE_ROLE_KEY}:sessao-admin`)
-  .digest();
-
-const DURACAO_SESSAO = 8 * 60 * 60 * 1000;
-
-function criarTokenSessao(dados) {
-  const payload = Buffer.from(JSON.stringify({
-    ...dados,
-    expiraEm: Date.now() + DURACAO_SESSAO,
-  })).toString('base64url');
-
-  const assinatura = crypto
-    .createHmac('sha256', SEGREDO_SESSAO)
-    .update(payload)
-    .digest('base64url');
-
-  return `${payload}.${assinatura}`;
-}
-
-function validarTokenSessao(token) {
-  try {
-    const [payload, assinaturaRecebida] = String(token || '').split('.');
-    if (!payload || !assinaturaRecebida) return null;
-
-    const assinaturaEsperada = crypto
-      .createHmac('sha256', SEGREDO_SESSAO)
-      .update(payload)
-      .digest('base64url');
-
-    const recebida = Buffer.from(assinaturaRecebida);
-    const esperada = Buffer.from(assinaturaEsperada);
-
-    if (
-      recebida.length !== esperada.length ||
-      !crypto.timingSafeEqual(recebida, esperada)
-    ) {
-      return null;
-    }
-
-    const sessao = JSON.parse(
-      Buffer.from(payload, 'base64url').toString('utf8')
-    );
-
-    if (!sessao.expiraEm || Date.now() >= sessao.expiraEm) {
-      return null;
-    }
-
-    return sessao;
-  } catch {
-    return null;
-  }
-}
+const COOKIE_ADMIN = process.env.NOME_COOKIE_ADMIN || 'sessao_admin';
+const DURACAO_SESSAO = 30 * 24 * 60 * 60; // segundos após a última abertura
+const validadeSessao = () => new Date(Date.now() + DURACAO_SESSAO * 1000).toISOString();
+const hashSessao = token => crypto.createHash('sha256').update(token).digest('hex');
 
 function lerCookies(req) {
   const cookies = {};
@@ -114,61 +64,65 @@ function lerCookies(req) {
   return cookies;
 }
 
-function obterSessaoAdmin(req) {
-  const cookies = lerCookies(req);
-  const sessao = validarTokenSessao(cookies.sessao_admin);
-
-  if (!sessao || sessao.tipo !== 'admin') return null;
-  return sessao;
+function tokenAdmin(req) {
+  const token = lerCookies(req)[COOKIE_ADMIN];
+  return /^[A-Za-z0-9_-]{43}$/.test(token || '') ? token : null;
 }
 
-function criarCookieSessao(token) {
+function cookieAdmin(token = '') {
   const seguro = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-
   return [
-    `sessao_admin=${token}`,
+    `${COOKIE_ADMIN}=${token}`,
     'HttpOnly',
     'Path=/',
     'SameSite=Strict',
+    `Max-Age=${token ? DURACAO_SESSAO : 0}`,
   ].join('; ') + seguro;
 }
 
-function criarCookieLogout() {
-  const seguro = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-
-  return [
-    'sessao_admin=',
-    'HttpOnly',
-    'Path=/',
-    'SameSite=Strict',
-    'Max-Age=0',
-  ].join('; ') + seguro;
+async function revogarSessao(req) {
+  const token = tokenAdmin(req);
+  if (!token) return;
+  const { error } = await supabase.from('sessoes_admin')
+    .delete().eq('token_hash', hashSessao(token));
+  if (error) throw error;
 }
 
-function resolverSalaDaGravacao(req, salaSolicitada) {
-  const salaUsuario = Number(req.sessaoAdmin?.sala_id);
+async function iniciarSessao(req, res, usuario, salaId) {
+  await revogarSessao(req);
+  const token = crypto.randomBytes(32).toString('base64url');
+  const { error } = await supabase.from('sessoes_admin').insert({
+    token_hash: hashSessao(token),
+    usuario_id: usuario.id,
+    sala_id: salaId,
+    expira_em: validadeSessao(),
+  });
+  if (error) throw error;
+  res.setHeader('Set-Cookie', cookieAdmin(token));
+}
 
-  if (!Number.isInteger(salaUsuario)) return null;
+// A renovação só alcança uma sessão ainda válida na mesma sala.
+// Revogar a linha impede que outra aba ou uma resposta atrasada a reative.
+async function obterSessaoAdmin(req, salaParaRenovar = null) {
+  const token = tokenAdmin(req);
+  if (!token) return null;
+  const tabela = supabase.from('sessoes_admin');
+  const busca = salaParaRenovar === null
+    ? tabela.select('sala_id')
+    : tabela.update({ expira_em: validadeSessao() }).eq('sala_id', salaParaRenovar)
+        .select('sala_id, usuarios(id, username, role)');
+  const { data, error } = await busca.eq('token_hash', hashSessao(token))
+    .gt('expira_em', new Date().toISOString()).maybeSingle();
+  if (error) throw error;
+  return data;
+}
 
-  if (salaUsuario !== 0) {
-    return salaUsuario;
-  }
-
-  const salaAlvo = Number(salaSolicitada);
-
-  if (!Number.isInteger(salaAlvo) || salaAlvo <= 0) {
-    return null;
-  }
-
-  return salaAlvo;
+function falhaSessao(res) {
+  return responderJson(res, 503, { error: 'Serviço de sessão indisponível. Tente novamente.' });
 }
 
 function restringirQueryASala(query, req) {
-  const salaUsuario = Number(req.sessaoAdmin?.sala_id);
-
-  if (salaUsuario === 0) return query;
-
-  return query.eq('sala_id', salaUsuario);
+  return query.eq('sala_id', req.sessaoAdmin.sala_id);
 }
 
 // Apenas a versão antiga do formulário envia a posição do seletor.
@@ -188,9 +142,16 @@ function responderJson(res, status, objeto) {
 }
 
 function salaAutorizada(req, solicitada) {
-  const id = resolverSalaDaGravacao(req, solicitada);
-  if (!id || (solicitada != null && Number(solicitada) !== id)) return null;
+  const id = Number(req.sessaoAdmin?.sala_id);
+  if (!Number.isSafeInteger(id) || id <= 0 || (solicitada != null && Number(solicitada) !== id)) return null;
   return id;
+}
+
+// Salvar apenas os outros campos mantém o estado que já está no banco.
+function camposArquivamento({arquivado}) {
+  if (arquivado === undefined) return {};
+  if (typeof arquivado !== 'boolean') throw new Error('estado de arquivamento inválido');
+  return {arquivado};
 }
 
 function camposArea({ area, nome_area, cor_area, cores_area }) {
@@ -935,16 +896,12 @@ function servirSitemapXml(req, res) {
   res.end(conteudo);
 }
 
-// Rotas de acesso restrito (bloqueadas para acesso direto)
-const ROTAS_RESTRITAS = ['/assets/js/index.js'];
+// Apenas recursos do aplicativo. Código do servidor, banco e testes ficam privados.
+const RECURSO_PUBLICO = /^\/(?:index\.html|google[a-f0-9]+\.html|manifest\.json|Vexa\.ttf|(?!server\.js$)[a-z0-9-]+\.(?:js|css)|(?:icons|minecraft-texturas)\/[\w-]+\.png|anexos-guia\/[\w-]+\.(?:png|pdf|docx|xlsx|pptx))$/;
 
 // Serve arquivos estáticos (HTML/CSS/JS) da pasta
 function servirArquivoEstatico(req, res) {
   const caminhoOriginal = req.url.split('?')[0];
-  const requisicaoDeNavegacao =
-    req.headers['sec-fetch-mode'] === 'navigate' ||
-    (caminhoOriginal === '/' && !req.headers['sec-fetch-mode']);
-
   let urlPath = caminhoOriginal === '/' ? '/index.html' : caminhoOriginal;
   if(/^\/(?:material|calendario|atividades-proximas|carga-horaria|drives|plataformas|configuracoes)(?:-[a-zA-Z0-9-]+)?\/?$/.test(urlPath))urlPath='/index.html';
 
@@ -956,18 +913,13 @@ function servirArquivoEstatico(req, res) {
     return servirSitemapXml(req, res);
   }
 
-  if (ROTAS_RESTRITAS.includes(urlPath)) {
+  if (!RECURSO_PUBLICO.test(urlPath)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     return res.end('Acesso não permitido.');
   }
 
   const filePath = path.join(RAIZ, urlPath);
   const ext = path.extname(filePath).toLowerCase();
-
-  if (ext === '.sql') {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-    return res.end('Acesso não permitido.');
-  }
 
   fs.readFile(filePath, (err, content) => {
     if (err) {
@@ -987,10 +939,6 @@ function servirArquivoEstatico(req, res) {
           .replaceAll('__URL_PUBLICA__', obterUrlPublica(req)),
         'utf8'
       );
-    }
-
-    if (urlPath === '/index.html' && requisicaoDeNavegacao) {
-      headers['Set-Cookie'] = criarCookieLogout();
     }
 
     if (urlPath === '/sw.js') {
@@ -1042,7 +990,7 @@ const server = http.createServer(async (req, res) => {
     req.on('data', chunk => { body += chunk; });
     req.on('end', async () => {
       try {
-        const { codigo } = JSON.parse(body);
+        const { codigo, sala_id } = JSON.parse(body);
         if (!codigo) {
           res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
           return res.end(JSON.stringify({ error: 'Código obrigatório' }));
@@ -1060,8 +1008,16 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
           return res.end(JSON.stringify({ error: 'Código inválido' }));
         }
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify({ id: data.id, nome: data.nome, codigo: data.codigo }));
+        if (sala_id != null && Number(sala_id) !== Number(data.id)) {
+          return responderJson(res, 403, { error: 'Código da sala da atividade incorreto.' });
+        }
+        try {
+          await revogarSessao(req);
+        } catch {
+          return falhaSessao(res);
+        }
+        res.setHeader('Set-Cookie', cookieAdmin());
+        return responderJson(res, 200, { id: data.id, nome: data.nome, codigo: data.codigo });
       } catch (e) {
         res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
         return res.end(JSON.stringify({ error: 'JSON inválido: ' + e.message }));
@@ -1110,30 +1066,20 @@ const server = http.createServer(async (req, res) => {
         const salaIdUsuario = Number(data.sala_id);
         const salaIdAtual = Number(sala_id);
 
-        if (salaIdUsuario !== 0 && salaIdUsuario !== salaIdAtual) {
+        if (!Number.isSafeInteger(salaIdAtual) || salaIdAtual <= 0 || data.sala_id == null ||
+            (salaIdUsuario !== 0 && salaIdUsuario !== salaIdAtual)) {
           res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
           return res.end(JSON.stringify({ error: 'usuario_nao_encontrado' }));
         }
 
-        const tokenSessao = criarTokenSessao({
-          tipo:     'admin',
-          id:       data.id,
-          username: data.username,
-          role:     data.role,
-          sala_id:  data.sala_id,
+        try {
+          await iniciarSessao(req, res, data, salaIdAtual);
+        } catch {
+          return falhaSessao(res);
+        }
+        return responderJson(res, 200, {
+          id: data.id, username: data.username, role: data.role, sala_id: salaIdAtual,
         });
-
-        res.writeHead(200, {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'no-store',
-          'Set-Cookie': criarCookieSessao(tokenSessao),
-        });
-        return res.end(JSON.stringify({
-          id:       data.id,
-          username: data.username,
-          role:     data.role,
-          sala_id:  data.sala_id,
-        }));
 
       } catch (e) {
         res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1143,15 +1089,29 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // --- API: encerrar sessão administrativa
-  if (req.method === 'POST' && urlPath === '/api/logout') {
-    res.writeHead(200, {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-      'Set-Cookie': criarCookieLogout(),
-    });
+  if (req.method === 'POST' && urlPath === '/api/sessao') {
+    const salaId = Number(new URL(req.url, 'http://localhost').searchParams.get('sala_id'));
+    if (!Number.isSafeInteger(salaId) || salaId <= 0) {
+      return responderJson(res, 400, { error: 'Sala inválida.' });
+    }
+    try {
+      const sessao = await obterSessaoAdmin(req, salaId);
+      if (!sessao?.usuarios) return responderJson(res, 200, { usuario: null });
+      res.setHeader('Set-Cookie', cookieAdmin(tokenAdmin(req)));
+      return responderJson(res, 200, { usuario: { ...sessao.usuarios, sala_id: sessao.sala_id } });
+    } catch {
+      return falhaSessao(res);
+    }
+  }
 
-    return res.end(JSON.stringify({ ok: true }));
+  if (req.method === 'POST' && urlPath === '/api/logout') {
+    try {
+      await revogarSessao(req);
+      res.setHeader('Set-Cookie', cookieAdmin());
+      return responderJson(res, 200, { ok: true });
+    } catch {
+      return falhaSessao(res);
+    }
   }
 
   // --- API: configuração pública das notificações
@@ -1299,20 +1259,12 @@ const server = http.createServer(async (req, res) => {
   const metodoProtegido = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method);
 
   if (metodoProtegido) {
-    const sessaoAdmin = obterSessaoAdmin(req);
-
-    if (!sessaoAdmin) {
-      res.writeHead(401, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      });
-
-      return res.end(JSON.stringify({
-        error: 'Não autorizado',
-      }));
+    try {
+      req.sessaoAdmin = await obterSessaoAdmin(req);
+      if (!req.sessaoAdmin) return responderJson(res, 401, { error: 'Não autorizado' });
+    } catch {
+      return falhaSessao(res);
     }
-
-    req.sessaoAdmin = sessaoAdmin;
   }
 
   // --- API: gerar link temporário para um anexo (GET /api/anexo?path=...)
@@ -1417,6 +1369,56 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // plataformas de cada sala. as escritas já passam pela sessão administrativa.
+  const plataforma = urlPath.match(/^\/api\/plataformas(?:\/(portal-[\da-f-]+))?$/);
+  if (plataforma) {
+    const id = plataforma[1];
+    const colunas = 'id,nome,descricao,link,area,nome_area,cores_area,arquivado';
+    const paraCliente = item => ({
+      id:item.id, nome:item.nome, descricao:item.descricao, link:item.link, arquivado:item.arquivado, ...areaParaCliente(item),
+    });
+    const falha = () => responderJson(res, 500, {error: 'não foi possível atualizar as plataformas'});
+    try {
+      if (req.method === 'GET' && !id) {
+        const sala = Number(new URL(req.url, 'http://localhost').searchParams.get('sala_id'));
+        if (!Number.isSafeInteger(sala) || sala <= 0) return responderJson(res, 400, {error: 'sala inválida'});
+        const {data, error} = await supabase.from('plataformas').select(colunas)
+          .eq('sala_id', sala).order('criado_em').order('id');
+        if (error) return falha();
+        return responderJson(res, 200, data.map(paraCliente));
+      }
+      const apagar = req.method === 'DELETE';
+      if (!(id ? apagar || req.method === 'PUT' : req.method === 'POST')) {
+        return responderJson(res, 405, {error: 'método inválido'});
+      }
+      const campos = apagar ? {} : await lerCorpoJson(req);
+      const sala_id = salaAutorizada(req, campos.sala_id);
+      if (!sala_id) return responderJson(res, 403, {error: 'sala não autorizada'});
+      const tabela = supabase.from('plataformas');
+      let operacao;
+      if (apagar) {
+        operacao = tabela.delete();
+      } else {
+        const nome = typeof campos.nome === 'string' ? campos.nome.trim().replace(/\s+/g, ' ') : '';
+        const descricao = typeof campos.descricao === 'string' ? campos.descricao.trim() : '';
+        const link = typeof campos.link === 'string' ? campos.link.trim() : '';
+        if (!nome || nome.length > 60 || !descricao || descricao.length > 100 || !linkDriveValido(link) ||
+            link.length > 2048 || new URL(link).username || new URL(link).password) {
+          return responderJson(res, 400, {error: 'confira o nome, a descrição e o endereço'});
+        }
+        const dados = {nome, descricao, link, nome_area:null, cores_area:null, ...camposArea(campos), ...camposArquivamento(campos)};
+        operacao = id ? tabela.update(dados) : tabela.insert({...dados, sala_id});
+      }
+      if (id) operacao = operacao.eq('sala_id', sala_id).eq('id', id);
+      const {data, error} = await operacao.select(colunas).maybeSingle();
+      if (error) return falha();
+      if (!data) return responderJson(res, 404, {error: 'plataforma não encontrada nesta sala'});
+      return responderJson(res, id ? 200 : 201, apagar ? {ok:true} : paraCliente(data));
+    } catch {
+      return responderJson(res, 400, {error: 'dados de plataforma inválidos'});
+    }
+  }
+
   // --- API: listar drives (GET /api/drives)
   if (req.method === 'GET' && urlPath === '/api/drives') {
     try {
@@ -1424,8 +1426,8 @@ const server = http.createServer(async (req, res) => {
       const salaId = u.searchParams.get('sala_id');
       let query = supabase
         .from('drives')
-        .select('id, area, nome_area, cores_area, professor_id, prefixo_autor, link, professores(nome)')
-        .order('area');
+        .select('id, area, nome_area, cores_area, professor_id, prefixo_autor, link, arquivado, professores(nome)')
+        .order('area').order('id');
       if (salaId) query = query.eq('sala_id', parseInt(salaId, 10));
       const { data, error } = await query;
       if (error) {
@@ -1437,6 +1439,7 @@ const server = http.createServer(async (req, res) => {
         id:           d.id,
         ...areaParaCliente(d),
         link:         d.link,
+        arquivado:    d.arquivado,
         professor_id: d.professor_id,
         professor:    d.professores?.nome ?? null,
         prefixo_autor: d.prefixo_autor,
@@ -1477,12 +1480,13 @@ const server = http.createServer(async (req, res) => {
 
       if (!linkDriveValido(campos.link)) return responderJson(res, 400, {error: 'Endereço de drive inválido.'});
       valores.link = campos.link;
+      Object.assign(valores, camposArquivamento(campos));
       const drives = supabase.from('drives');
       const query = criarDrive
         ? drives.insert({...valores, sala_id})
         : drives.update(valores).eq('id', urlPath.split('/').pop()).eq('sala_id', sala_id);
       const {data, error} = await query
-        .select('id, area, nome_area, cores_area, professor_id, prefixo_autor, link, criado_em, sala_id').maybeSingle();
+        .select('id, area, nome_area, cores_area, professor_id, prefixo_autor, link, arquivado, criado_em, sala_id').maybeSingle();
       if (error) return responderJson(res, 500, {error: 'Não foi possível salvar o drive.'});
       if (!data) return responderJson(res, 404, {error: 'Drive não encontrado nesta sala'});
       return responderJson(res, 200, criarDrive ? data : {ok: true});

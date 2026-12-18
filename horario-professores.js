@@ -41,7 +41,12 @@
   const ajustarSetas=()=>{const base=document.getElementById("btn-dia-prev");if(!base)return;const estilo=getComputedStyle(base);overlay.querySelectorAll(".hp-seletor .btn-dia").forEach(btn=>{btn.style.width=estilo.width;btn.style.minWidth=estilo.width;btn.style.maxWidth=estilo.width;btn.style.flexBasis=estilo.width;btn.style.height="30px";});};
   ajustarSetas(); const tamanhoSetas=new ResizeObserver(ajustarSetas);tamanhoSetas.observe(document.getElementById("btn-dia-prev"));
 
-  const fechar=()=>{tamanhoSetas.disconnect();modal.classList.add('saindo');overlay.classList.add('saindo');setTimeout(()=>overlay.remove(),250);document.removeEventListener('keydown',tecla);document.getElementById('botao-acao-topo')?.focus()};
+  const fechar=()=>{
+   tamanhoSetas.disconnect();
+   recolherModal(overlay,()=>overlay.remove());
+   document.removeEventListener('keydown',tecla);
+   document.getElementById('botao-acao-topo')?.focus({preventScroll:true});
+  };
   function tecla(e){if(e.key==='Escape')fechar()};document.addEventListener('keydown',tecla);
   modal.querySelector('.hp-fechar').onclick=fechar;overlay.onclick=e=>{if(e.target===overlay)fechar()};
   const trocar=(grupo,dir)=>{if(grupo==='dia')dia=(dia-1+dir+5)%5+1;else if(nomes.length)indice=(indice+dir+nomes.length)%nomes.length;render(dir,grupo)};
@@ -87,7 +92,7 @@
      const pos=i<_POS_INTERVALO?i+1:i;const aulas=grade.filter(a=>Number(a.dia_semana)===dia&&Number(a.posicao)===pos&&a.professor?.trim()===nomes[indice]);
      if(aulas.length){area=aulas[0].area;classe+=' aula-'+area.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/g,'');texto=aulas.map(a=>a.sala_nome||'sala').join(' / ')}
     }
-    if(aula.textContent!==texto||aula.className!==classe){aula.className=classe;aula.textContent=texto;aula.dataset.area=area;const medida=document.createRange();medida.selectNodeContents(aula);aula.style.setProperty('--hp-largura-paleta',(Math.max(24,medida.getBoundingClientRect().width)*2)+'px');if(antes.textContent!==texto)animar(aula,antes,dir)}
+    if(aula.textContent!==texto||aula.className!==classe){aula.className=classe;aula.textContent=texto;aula.dataset.area=area;if(aula.classList.contains('aula-integrado'))aula.dataset.textoBrilho=texto;const medida=document.createRange();medida.selectNodeContents(aula);aula.style.setProperty('--hp-largura-paleta',(Math.max(24,medida.getBoundingClientRect().width)*2)+'px');if(antes.textContent!==texto)animar(aula,antes,dir)}
    });
   }
   const seletorBusca=modal.querySelector('.hp-professores'),tituloBusca=seletorBusca.querySelector('h3');

@@ -30,10 +30,32 @@ to{opacity:0;transform:translateY(8px);}
   outline: 0px solid #00000000;
   box-shadow: 0 0 0 rgba(var(--cor-sombra-apagada), 0.0);
 }
-/* A lista usa as opções clonadas e as regras .opcao originais. */
+/* as opções seguem o estilo do menu de tipos. */
 .menu-mencoes {position:fixed;top:auto;display:flex;flex-direction:column;gap:calc(.75 * var(--valor-vh));padding:calc(.75 * var(--valor-vh));max-height:300px;overflow-y:auto;overflow-x:hidden;z-index:100000;box-sizing:border-box;outline:1.5px solid rgb(var(--cor-cinza-borda));box-shadow:5px 5px 10px rgba(var(--cor-sombra-apagada),.25);}
 .menu-mencoes[hidden] {display:none;}
 .menu-mencoes .opcao {width:100%;flex-shrink:0;}
+.menu-mencoes .opcao > span {max-width: 92%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.mencao-acesso {max-width: 100%; overflow-wrap: anywhere;}
+.menu-mencoes .opcao[data-mencao-cor="extra"] {--cor-op:var(--cor-mencao);}
+.menu-mencoes .opcao[data-mencao-cor="extra"]::before {
+  background: linear-gradient(rgba(var(--cor-branco-claro),.65),rgba(var(--cor-branco-claro),.65)), var(--paleta-mencao);
+}
+.texto-link.mencao-acesso[data-mencao-cor="extra"],
+.preview-detalhes .mencao-editor[data-mencao-cor="extra"],
+.menu-mencoes .opcao[data-mencao-cor="extra"]:hover [id^="texto-opcao-"] {
+  background-image: var(--paleta-mencao) !important;
+  background-size: 180% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  text-shadow: -1.5px 2px 2px rgba(var(--cor-relevo-material),.4);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.texto-link.mencao-acesso,.mencao-editor)[data-mencao-cor="extra"],
+  .menu-mencoes .opcao[data-mencao-cor="extra"]:hover [id^="texto-opcao-"] {
+    animation: var(--animacao-mencao, none);
+  }
+}
 .menu-mencoes.saindo {pointer-events:none;}
 .menu-mencoes.ativo .opcao {animation:slideInOption .4s cubic-bezier(.4,0,.2,1) forwards;}
 .menu-mencoes.estado-fechando .opcao {animation:slideOutOption .25s cubic-bezier(.4,0,.2,1) forwards;animation-delay:0s !important;}

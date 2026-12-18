@@ -10,7 +10,7 @@
   const card=evento.target.closest?.('.card-titulo')?.closest('.card-atividade.aberto');
   if(card)ordemAbertura.set(card,++ordem);
  });
- const manualAberto=()=>document.querySelector('#modal-manual-overlay.aberto:not(.saindo)');
+ const manualAberto=()=>document.querySelector('#modal-manual-overlay.aberto');
  function estado(){
   const aba=document.querySelector('.nav-btn.active')?.id;
   let base=Object.keys(abas).find(k=>abas[k]===aba)||'calendario';
@@ -28,7 +28,7 @@
    }
   }
   if(confirmacao){const el=(confirmacao.tipo==='drives'?_overlayAcessarDrive:_overlayAcessarPlataforma);if(el?.classList.contains('aberto')){caminho='material-'+confirmacao.tipo+'-'+confirmacao.id;dia='';}else confirmacao=null;}
-  if(manualAberto()||document.querySelector('.horario-professores'))caminho+='-funcao-de-uso';
+  if(manualAberto()||document.querySelector('#horario-professores-overlay.aberto'))caminho+='-funcao-de-uso';
   return {caminho:'/'+caminho,dia};
  }
  function atualizar(){
@@ -46,7 +46,10 @@
  const driveOriginal=_exibirConfirmacaoAcessarDrive;
  _exibirConfirmacaoAcessarDrive=function(link,...args){const item=_drives.find(d=>d.link===link);confirmacao=item?{tipo:'drives',id:item.id}:null;const r=driveOriginal(link,...args);agendar();return r;};
  const portalOriginal=_exibirConfirmacaoAcessarPlataforma;
- _exibirConfirmacaoAcessarPlataforma=function(link,...args){const id=link==='https://www.sesieducacao.com.br/publico/index.php'?'portal-1':link==='https://sesigoias.com.br/portal-aluno/'?'portal-2':null;confirmacao=id?{tipo:'plataformas',id}:null;const r=portalOriginal(link,...args);agendar();return r;};
+ _exibirConfirmacaoAcessarPlataforma=function(link,nome,id){
+  confirmacao=id?{tipo:'plataformas',id}:null;
+  const r=portalOriginal(link,nome);agendar();return r;
+ };
  const esperar=async teste=>{for(let i=0;i<60;i++){if(teste())return true;await new Promise(r=>setTimeout(r,50));}return false;};
  async function restaurar(entrada){
   if(restaurando||!window._salaAtual)return;
@@ -57,10 +60,14 @@
   restaurando=true;pendente=false;
   try{
    document.querySelectorAll('.card-atividade.aberto').forEach(el=>el.classList.remove('aberto'));
-   if(abaTarefas)fecharPainelDia();document.getElementById('botao-fechar-manual')?.click();document.querySelector('.horario-professores .fechar')?.click();
+   document.getElementById('botao-fechar-manual')?.click();document.querySelector('.horario-professores .fechar')?.click();
    for(const el of [_overlayAcessarDrive,_overlayAcessarPlataforma]){if(el)_fecharModalConfirmacao(el);}confirmacao=null;
-   resetarEditorCalendario();
-   resetarEditorMaterial();
+   if(abaTarefas?.isConnected){
+    await recolherDiaAntesDeNavegar();
+    if(pendente)return;
+   }
+   fecharEditorCalendario();
+   fecharEditorMaterial();
    const btn=document.getElementById(abas[base]);moverParaBtn(btn);atualizarNomeAbaSemTransicao(btn.id);renderAbaAtivaSemTransicao(btn.id);atualizarModoBotaoAcao(sessao?'admin':'aluno',btn.id);
    if(materiais[base]){await esperar(()=>document.getElementById(materiais[base]));const material=document.getElementById(materiais[base]);if(material&&!material.classList.contains('material-aberto'))material.querySelector('.parte-fixa-material')?.click();}
    const manual=caminho.endsWith('-funcao-de-uso');let sufixo=caminho.slice(base.length).replace(/^-/, '').replace(/-?funcao-de-uso$/,'');
@@ -91,7 +98,10 @@
      }
     }
    }else if(base==='drives'&&sufixo){await carregarDrives();const item=_drives.find(d=>String(d.id)===sufixo);if(item)_exibirConfirmacaoAcessarDrive(item.link,nomeComFuncao(item.professor,item.prefixo_autor)+' ('+(item.nome_area||item.area)+')',item.area,item.cor_area);}
-   else if(base==='plataformas'&&sufixo){const portais={'portal-1':['https://www.sesieducacao.com.br/publico/index.php','Portal SESI Educação'],'portal-2':['https://sesigoias.com.br/portal-aluno/','Portal do Estudante']};if(portais[sufixo])_exibirConfirmacaoAcessarPlataforma(...portais[sufixo]);}
+   else if(base==='plataformas'&&sufixo){
+    await window.plataformas.carregar();
+    if(!pendente&&btn.classList.contains('active'))window.plataformas.acessar(window.plataformas.buscar(sufixo));
+   }
    if(manual && base==='calendario') {
      await carregamentoCalendario;
      if(pendente || !btn.classList.contains('active')) return;
@@ -99,7 +109,8 @@
    if(manual)abrirModalManual(btn.id);
   }finally{restaurando=false;if(pendente)restaurar();}
  }
- document.addEventListener('DOMContentLoaded',()=>{
+ document.addEventListener('DOMContentLoaded',async()=>{
+   await sessaoInicial;
    document.addEventListener('sala-identificada', e=>{if(pendente)restaurar(e);});
    new MutationObserver(agendar).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class']});
    if(history.state?.anexo)history.replaceState(null,'',location.href);

@@ -1,18 +1,25 @@
-const CACHE = 'quadro-ef3cd45dd5b0';
+const CACHE = 'quadro-010167041c7a';
 
 const ARQUIVOS_OFFLINE = [
   '/Vexa.ttf?v=5c94e617cc8e',
+  '/card-paleta.css?v=9824c9d0dfe2',
+  '/card-paleta.js?v=d6ce75666950',
+  '/plataformas.js?v=e9148e4f2a99',
+  '/rascunhos.js?v=cc12cb6606c7',
+  '/giro-mais.js?v=8e419a527ffd',
+  '/dicas.js?v=43f3d1a65d26',
+  '/dicas.css?v=d14dee76b87e',
   '/recorrencia.js?v=0876d8e292a2',
-  '/periodo.css?v=2f89049170f6',
-  '/aparencia.css?v=aa56b8ae1eb6',
-  '/tipo.css?v=7d2b1a535526',
-  '/aparencia.js?v=b2aa5af25558',
-  '/area.js?v=d4574b9986fc',
-  '/tipo.js?v=f37bea0fbce3',
-  '/periodo.js?v=daab716929b6',
+  '/periodo.css?v=953876e96324',
+  '/aparencia.css?v=02147714a1b9',
+  '/tipo.css?v=aa50a90b9364',
+  '/aparencia.js?v=fee43d556ab8',
+  '/area.js?v=02e73cd1a38f',
+  '/tipo.js?v=f6202994d5ca',
+  '/periodo.js?v=f7a09f376da0',
   '/chocolate-atividade.js?v=08e60a540ac4',
   '/chocolate-atividade.css?v=ef7a657c571d',
-  '/chocolate-sabores.js?v=8c207904ebca',
+  '/chocolate-sabores.js?v=425675ea6340',
   '/chocolate-gotas.js?v=dc3114e30945',
   '/jiesc-atividade.css?v=f9ac19acb904',
   '/jiesc-atividade.js?v=c658d1e7d087',
@@ -40,14 +47,14 @@ const ARQUIVOS_OFFLINE = [
   '/minecraft-atividade.css?v=b23870f26a04',
   '/halloween-atividade.css?v=05a13252ba4a',
   '/halloween-atividade.js?v=bb4a90a3fea1',
-  '/navegacao-links.js?v=71917f749fff',
-  '/mencoes-atividades.css?v=d35fc8647743',
-  '/mencoes-atividades.js?v=e1266cee9837',
-  '/horario-professores.css?v=92a3724765f9',
-  '/horario-professores.js?v=92a3724765f9',
+  '/navegacao-links.js?v=25b4caa2f9b0',
+  '/mencoes-atividades.css?v=6f1f7a19b67f',
+  '/mencoes-atividades.js?v=9478d2496d89',
+  '/horario-professores.css?v=6ff3cb13e060',
+  '/horario-professores.js?v=7247056a5fa5',
   '/index.html',
-  '/index.css?v=12a973bb18e3',
-  '/index.js?v=1df469490137',
+  '/index.css?v=5664c6c8ddee',
+  '/index.js?v=8e73b95ee2c0',
   '/manifest.json',
   '/icons/notificacao-192.png',
   '/anexos-guia/conteudo.pptx',
@@ -205,8 +212,8 @@ self.addEventListener('fetch', event => {
     requisicao.mode === 'navigate' ||
     url.pathname === '/' ||
     url.pathname === '/index.html' ||
-    url.pathname === '/index.css?v=12a973bb18e3' ||
-    url.pathname === '/index.js?v=1df469490137';
+    url.pathname === '/index.css' ||
+    url.pathname === '/index.js';
 
   if (arquivoPrincipal) {
     event.respondWith(

@@ -331,7 +331,7 @@ window.tiposAtividade = (() => {
       selecionada=opcao;
       campo.value=opcao.dataset.valor;
       texto.textContent=opcao.textContent;
-      texto.title=opcao.textContent;
+      botao.dataset.dica='segure para editar';
       botao.setAttribute('aria-description',dica);
       const estilo=getComputedStyle(opcao);
       botao.style.setProperty('--brilho-tipo',estilo.getPropertyValue('--brilho-tipo'));
@@ -344,7 +344,7 @@ window.tiposAtividade = (() => {
     }
     function rotularOpcao(opcao,nome) {
       opcao.firstElementChild.textContent=nome;
-      opcao.title=nome+' · '+dica;
+      opcao.dataset.dica='segure para editar';
       opcao.setAttribute('aria-description',dica);
     }
     function adicionarOpcao({id,nome}) {
@@ -386,7 +386,7 @@ window.tiposAtividade = (() => {
         if (opcao) rotularOpcao(opcao,tipo.nome);
         else adicionarOpcao(tipo);
       }
-      const valor = selecionada?.dataset.valor || item?.tipo;
+      const valor = selecionada?.dataset.valor || (campo.value !== 'selecione' && campo.value) || item?.tipo;
       const atual = [...opcoes.children].find(o=>o.dataset.valor===valor);
       if (atual) selecionar(atual);
     };
@@ -424,6 +424,21 @@ window.tiposAtividade = (() => {
       selecionar(opcao);
     });
     novo.addEventListener('click',()=>abrirEditor());
+    return valor => {
+      fechar();
+      const opcao=[...opcoes.children].find(o=>o.dataset.valor===valor);
+      if (opcao) return selecionar(opcao);
+      selecionada=null;
+      // O catálogo da sala pode chegar depois do rascunho.
+      campo.value=valor || 'selecione';
+      texto.textContent='selecione';
+      delete botao.dataset.dica;
+      botao.removeAttribute('aria-description');
+      botao.style.removeProperty('--brilho-tipo');
+      externo.style.removeProperty('--cor-op');
+      externo.style.removeProperty('--cor-op-claro');
+      externo.classList.remove('tipo-definido');
+    };
   }
 
   function rotular(card,valor,mostrarNome=true) {
@@ -431,7 +446,8 @@ window.tiposAtividade = (() => {
     card.toggleAttribute('data-tipo-personalizado',!!tipo);
     const etiqueta=card.querySelector('.tag-tipo');
     if (!tipo) {
-      etiqueta.removeAttribute('title');
+      if (valor && valido(valor)) etiqueta.dataset.dica = valor;
+      else delete etiqueta.dataset.dica;
       etiqueta.removeAttribute('aria-label');
       return;
     }
@@ -440,12 +456,13 @@ window.tiposAtividade = (() => {
     if (area && !area.childElementCount) {
       const nome=document.createElement('span');
       nome.className='nome-area-personalizado';
-      nome.textContent=nome.title=area.textContent;
+      nome.textContent=area.textContent;
+      nome.dataset.dicaCorte='';
       nome.style.setProperty('--letras-area',nome.textContent.length || 1);
       area.replaceChildren(nome);
     }
     if (mostrarNome) etiqueta.textContent=nomeCurto(tipo);
-    etiqueta.title=tipo.nome;
+    etiqueta.dataset.dica=tipo.nome;
     etiqueta.setAttribute('aria-label',etiqueta.textContent===tipo.nome ? tipo.nome : tipo.nome+', '+etiqueta.textContent);
   }
   function atualizarManual(root,contagem) {
@@ -462,9 +479,10 @@ window.tiposAtividade = (() => {
       }
       linha.style.setProperty('--cor-manual-tipo','var(--cor-tipo-'+id+',var(--cor-'+id+'))');
       const nome=proprios.get(id)?.nome;
-      if (nome && linha.title!==nome) {
-        linha.querySelector('.t-nome-tipo-manual').textContent=nome;
-        linha.title=nome;
+      const rotulo=linha.querySelector('.t-nome-tipo-manual');
+      if (nome && rotulo.textContent!==nome) {
+        rotulo.textContent=nome;
+        rotulo.dataset.dicaCorte='';
       }
       linha.querySelector('.n-quantidade-manual').textContent=contagem[id];
       return linha;

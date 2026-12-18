@@ -31,27 +31,6 @@ function criarEstadoVazioHTML(tipo) {
    ║                                                              ║
    ╚══════════════════════════════════════════════════════════════╝ */
 
-const _logoutInicialConcluido = fetch('/api/logout', {
-  method: 'POST',
-  cache: 'no-store',
-  credentials: 'same-origin',
-}).catch(erro => {
-  console.error('[logout-inicial]', erro);
-});
-
-window.addEventListener('pagehide', () => {
-  if (navigator.sendBeacon) {
-    navigator.sendBeacon('/api/logout');
-    return;
-  }
-
-  fetch('/api/logout', {
-    method: 'POST',
-    credentials: 'same-origin',
-    keepalive: true,
-  }).catch(() => {});
-});
-
 /* ══════════════════════════════════════════════════════════
    Ícone de carregamento — usa --cor-principal-* do tema
    ══════════════════════════════════════════════════════════ */
@@ -224,8 +203,6 @@ async function executarLoginRepre() {
   botaoEntrar.disabled = true;
 
   try {
-    await _logoutInicialConcluido;
-
     const r = await fetch('/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -238,7 +215,9 @@ async function executarLoginRepre() {
     const data = await r.json();
 
     if (!r.ok) {
-      if (data.error === 'senha_incorreta') {
+      if (r.status >= 500) {
+        definirErroLogin('Serviço indisponível. Tente novamente.', true);
+      } else if (data.error === 'senha_incorreta') {
         definirErroLogin('Senha incorreta.', false);
       } else {
         definirErroLogin('Usuário não encontrado.', true);
@@ -246,24 +225,17 @@ async function executarLoginRepre() {
       return;
     }
 
-    const salaIdUsuario = Number(data.sala_id);
-    const salaIdAtual   = window._salaAtual ? Number(window._salaAtual.id) : null;
-    if (salaIdUsuario !== 0 && salaIdUsuario !== salaIdAtual) {
+    if (Number(data.sala_id) !== Number(window._salaAtual?.id)) {
       definirErroLogin('Usuário não encontrado.', true);
       return;
     }
 
-    localStorage.setItem(
-      'usuarioLogado',
-      JSON.stringify({
-        id:       data.id,
-        username: data.username,
-        role:     data.role,
-        sala_id:  data.sala_id,
-      })
-    );
-
+    document.getElementById('campo-senha-login').value = '';
     aplicarSessaoRepre(data);
+    fecharModalLogin(true);
+    moverParaBtn(btnAdd);
+    atualizarNomeAba(btnAdd.id);
+    abrirModalCadastroTarefa();
 
   } catch (erro) {
     console.error('Erro no login:', erro);
@@ -721,7 +693,8 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-window.addEventListener('load', () => {
+window.addEventListener('load', async () => {
+  await sessaoInicial;
   _atividadeNotificacaoPendente = _lerDestinoAtividadeNotificacaoDaUrl();
 
   _sincronizarEstadoNotificacoesEmSegundoPlano();
@@ -764,8 +737,8 @@ function campoDe(campo) {
   return `
     <span class="nome-campo">De:</span>
     <button class="alternar-funcao editor-cal-btn" type="button" aria-controls="prefixo-${campo}" aria-expanded="false" aria-label="Adicionar cargo">
-      <svg class="icone-menos" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke-linecap="round"><path d="M3.5 12 L20.5 12"/></svg>
-      <svg class="icone-mais" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke-linecap="round"><path d="M3.5 12 L20.5 12"/></svg>
+      <svg class="icone-menos" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke-linecap="round"><path d="M5 12h14"/></svg>
+      <svg class="icone-mais" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke-linecap="round"><path d="M5 12h14"/></svg>
     </button>
     <div class="nome-e-funcao">
       <input id="entrada-${campo}" aria-label="Nome" name="entrada-${campo}" type="text" maxlength="20" placeholder="nome" autocomplete="off">
@@ -844,7 +817,7 @@ function instalarAtalhosSugestao(campo, obterSugestao) {
   campo.addEventListener('blur', cancelar);
 }
 
-function instalarCampoAutor(campo, item) {
+function instalarCampoAutor(campo, item, aoTrocarModo) {
   const nome = document.getElementById('entrada-' + campo);
   const funcao = document.getElementById('prefixo-' + campo);
   const alternar = nome.closest('li').querySelector('.alternar-funcao');
@@ -920,8 +893,8 @@ function instalarCampoAutor(campo, item) {
     nomeEscolhido.textContent = editandoFuncao && nome.value ? ' ' + nome.value : '';
     alternar.classList.toggle('ativo', !!prefixo);
     const acao = editandoFuncao ? 'Confirmar cargo' : prefixo ? 'Editar cargo: ' + prefixo : 'Adicionar cargo';
-    alternar.title = acao;
     alternar.setAttribute('aria-label', acao);
+    alternar.dataset.dica = acao[0].toLowerCase() + acao.slice(1);
     visor.classList.toggle('input-focado', focado);
     if (focado) {
       digitado.replaceChildren(valor.slice(0, pos), cursor, valor.slice(pos));
@@ -946,9 +919,15 @@ function instalarCampoAutor(campo, item) {
     entrada.hidden = false;
     alternar.setAttribute('aria-expanded', String(editar));
     atualizar();
+    aoTrocarModo?.();
   }
 
   alternar.addEventListener('click', () => trocarCampo(entrada === nome ? funcao : nome));
+
+  // Confirma o cargo antes da validação para deixar o nome visível em caso de erro.
+  nome.form.addEventListener('submit', () => {
+    if (entrada === funcao) trocarCampo(nome);
+  });
 
   // A biblioteca ajuda a digitar, mas nunca é necessária para preencher ou salvar.
   async function consultar() {
@@ -1047,6 +1026,12 @@ function instalarCampoAutor(campo, item) {
   tamanho.observe(visor);
   document.fonts.ready.then(() => { if (entrada.isConnected) ajustarTexto(); });
   atualizar();
+  return (autor, prefixo, editarCargo = false) => {
+    consulta?.abort();
+    nome.value = autor;
+    funcao.value = prefixo;
+    trocarCampo(editarCargo ? funcao : nome);
+  };
 }
 
 
@@ -1104,18 +1089,39 @@ const _mapaModoBotao = {
   'btn-config':             { aluno: 'manual', admin: 'manual' },
 };
 
+// O mesmo botão troca de função ao navegar e ao alternar ajuda e edição.
+function rotularAcaoTopo() {
+  const botao = document.getElementById('botao-acao-topo');
+  if (!botao) return;
+  let rotulo = 'Funções de uso';
+  const editor = botao.classList.contains('funcao-editor');
+  const painel = editor && botao.parentElement.querySelector('.painel-editor.aberto');
+  if (painel) botao.setAttribute('aria-controls', painel.id);
+  else botao.removeAttribute('aria-controls');
+  if (editor) {
+    botao.setAttribute('aria-expanded', String(!!painel));
+    rotulo = painel ? 'Fechar editor' : 'Abrir editor';
+  } else if (document.querySelector('#botao-navbar-adicionar.active') && document.getElementById('formu')) {
+    rotulo = 'Prévia da atividade';
+  } else if (document.querySelector('#btn-material.active') && document.querySelector('#material-horario.material-aberto')) {
+    rotulo = 'Horário dos professores';
+  }
+  if (!editor) botao.removeAttribute('aria-expanded');
+  botao.setAttribute('aria-label', rotulo);
+}
+
 // ── Recalcula modo do botão na aba material conforme card aberto ──
 function _atualizarModoBotaoMaterial() {
-  if (!sessao) return;
+  if (!sessao) return rotularAcaoTopo();
   const horarioAberto = document.querySelector('#material-horario.material-aberto');
-  const driveAberto   = document.querySelector('#material-drive.material-aberto');
+  const driveAberto   = document.querySelector('#material-drive.material-aberto, #material-plataformas.material-aberto');
   const temEditor = !!(horarioAberto || driveAberto);
   const botao = document.getElementById('botao-acao-topo');
   if (!botao) return;
   botao.classList.remove('funcao-manual', 'funcao-editor');
   botao.style.display = '';
   botao.classList.add(temEditor ? 'funcao-editor' : 'funcao-manual');
-  botao.setAttribute('aria-label', temEditor ? 'Abrir editor' : 'Funções de uso');
+  rotularAcaoTopo();
 }
 
 // ── Injeta os dois SVGs no botão (executado uma única vez) ──
@@ -1179,231 +1185,109 @@ function atualizarModoBotaoAcao(tipoUsuario, abaAtual) {
 
   botao.style.display = '';
   botao.classList.add('funcao-' + modo);
-  botao.setAttribute('aria-label', modo === 'editor' ? 'Abrir editor' :
-    document.getElementById('formu') ? 'Prévia da atividade' : 'Funções de uso');
+  rotularAcaoTopo();
 }
 
-/* ══════════════════════════════════════════════════════════
-   Editor do calendário — estado e painel
-   ══════════════════════════════════════════════════════════
-
-   modoEditorCalendario: 'nenhum' | 'adicionar' | 'editar' | 'apagar'
-
-   O painel (#painel-editor-calendario) é criado sob demanda
-   e inserido no body. Só fica visível para admin na aba calendário.
-   ══════════════════════════════════════════════════════════ */
-
+/* Editores do topo. O calendário e os materiais usam a mesma faixa.
+   O horário oferece apenas edição. Drives e plataformas compartilham as ações. */
 let modoEditorCalendario = 'nenhum';
-let _painelEditorCal     = null; // referência ao elemento DOM do painel
+let modoEditorMaterialHorario = 'nenhum';
+let modoEditorMaterialDrive = 'nenhum';
+let _painelEditorCal, _painelEditorHorario, _painelEditorDrive;
 
-// ── Cria o painel uma única vez ───────────────────────────
-function _garantirPainelEditorCalendario() {
+const iconesAcaoEditor = {
+  adicionar: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  editar: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  apagar: '<path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>'
+};
+
+function criarPainelEditor(tipo, prefixo, item, executar) {
+  const painel = document.createElement('div');
+  painel.id = 'painel-editor-' + tipo;
+  painel.className = 'painel-editor';
+  painel.setAttribute('role', 'group');
+  painel.inert = true;
+  const acoes = tipo === 'horario' ? ['editar'] : ['adicionar', 'editar', 'apagar'];
+  const sufixo = tipo === 'calendario' ? '' : '-' + prefixo;
+
+  for (const acao of acoes) {
+    const btn = document.createElement('button');
+    btn.id = 'editor-' + prefixo + '-btn-' + acao;
+    btn.type = 'button';
+    btn.className = 'editor-cal-btn';
+    btn.dataset.acao = acao;
+    btn.setAttribute('aria-label', acao[0].toUpperCase() + acao.slice(1) + ' ' + item);
+    if (tipo !== 'drive' || acao !== 'adicionar') btn.setAttribute('aria-pressed', 'false');
+    btn.innerHTML = `<svg id="icone-funcao-${acao}${sufixo}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">${iconesAcaoEditor[acao]}</svg>`;
+    btn.addEventListener('click', () => executar(acao));
+    painel.append(btn);
+  }
+  return painel;
+}
+
+function montarPaineisEditor() {
   if (_painelEditorCal) return;
-
-  _painelEditorCal = document.createElement('div');
-  _painelEditorCal.id = 'painel-editor-calendario';
-
-  const btnM = document.createElement('button');
-  btnM.id        = 'editor-cal-btn-adicionar';
-  btnM.type      = 'button';
-  btnM.className = 'editor-cal-btn';
-  btnM.innerHTML = `<svg id="icone-funcao-adicionar" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>`;
-
-  const btnE = document.createElement('button');
-  btnE.id        = 'editor-cal-btn-editar';
-  btnE.type      = 'button';
-  btnE.className = 'editor-cal-btn';
-  btnE.innerHTML = `<svg id="icone-funcao-editar" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>`;
-
-  const btnL = document.createElement('button');
-  btnL.id        = 'editor-cal-btn-apagar';
-  btnL.type      = 'button';
-  btnL.className = 'editor-cal-btn';
-  btnL.innerHTML = `<svg id="icone-funcao-apagar" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>`;
-
-  _painelEditorCal.appendChild(btnM);
-  _painelEditorCal.appendChild(btnE);
-  _painelEditorCal.appendChild(btnL);
-  btnM.setAttribute('aria-label', 'Adicionar atividade');
-  btnE.setAttribute('aria-label', 'Editar atividade');
-  btnL.setAttribute('aria-label', 'Apagar atividade');
-  acompanharPainel(_painelEditorCal);
-  document.body.appendChild(_painelEditorCal);
-
-  btnM.addEventListener('click', () => {
-    // Se o painel do dia já estiver aberto com uma data selecionada,
-    // dispara o formulário diretamente — sem precisar clicar num <li>
-    const painelAberto = abaTarefas && !abaTarefas.classList.contains('oculto');
-    if (painelAberto && dataSelecionadaStr) {
-      _painelEditorCal.classList.remove('aberto');
-      modoEditorCalendario = 'nenhum';
-      _sincronizarEstadoEditorUI();
+  _painelEditorCal = criarPainelEditor('calendario', 'cal', 'atividade', acao => {
+    if (acao === 'adicionar' && abaTarefas?.isConnected && !abaTarefas.classList.contains('oculto') && dataSelecionadaStr) {
+      fecharEditorCalendario();
       _abrirFormularioComData(dataSelecionadaStr);
       return;
     }
-    _ativarModoEditor('adicionar');
+    modoEditorCalendario = modoEditorCalendario === acao ? 'nenhum' : acao;
+    _sincronizarEstadoEditorUI();
   });
-  btnE.addEventListener('click', () => _ativarModoEditor('editar'));
-  btnL.addEventListener('click', () => _ativarModoEditor('apagar'));
+  _painelEditorHorario = criarPainelEditor('horario', 'hor', 'horário', acao => {
+    _ativarModoEditorMaterial('horario', acao);
+  });
+  _painelEditorDrive = criarPainelEditor('drive', 'drv', 'drive', acao => {
+    if (acao === 'adicionar') {
+      fecharEditorMaterial();
+      _abrirModalDrive(null, false, _painelEditorDrive.dataset.material === 'plataforma');
+      return;
+    }
+    _ativarModoEditorMaterial('drive', acao);
+  });
+  document.getElementById('acoes-topo').append(_painelEditorCal, _painelEditorHorario, _painelEditorDrive);
 }
 
-// ── Ativa um modo; clique no mesmo botão desativa ─────────
-function _ativarModoEditor(modo) {
-  modoEditorCalendario = (modoEditorCalendario === modo) ? 'nenhum' : modo;
-  _sincronizarEstadoEditorUI();
+function exibirPainelEditor(painel, aberto) {
+  if (painel.classList.contains('aberto') === aberto) return;
+  painel.inert = !aberto;
+  painel.classList.toggle('aberto', aberto);
+  rotularAcaoTopo();
 }
 
-// ── Sincroniza classes visuais dos botões ─────────────────
+function marcarAcaoEditor(painel, modo) {
+  for (const btn of painel.children) {
+    const ativo = btn.dataset.acao === modo;
+    btn.classList.toggle('ativo', ativo);
+    if (btn.hasAttribute('aria-pressed')) btn.setAttribute('aria-pressed', String(ativo));
+  }
+}
+
 function _sincronizarEstadoEditorUI() {
   if (!_painelEditorCal) return;
-  const mapa = { adicionar: 'editor-cal-btn-adicionar', editar: 'editor-cal-btn-editar', apagar: 'editor-cal-btn-apagar' };
-  _painelEditorCal.querySelectorAll('.editor-cal-btn').forEach(btn => {
-    btn.classList.remove('ativo');
-  });
-  if (modoEditorCalendario !== 'nenhum') {
-    const id = mapa[modoEditorCalendario];
-    const el = document.getElementById(id);
-    if (el) el.classList.add('ativo');
-  }
-
-  // Cursor do calendário reflete o modo ativo
-  const grade = document.querySelector('.grade-dias-mes');
-  if (grade) {
-    grade.classList.remove('editor-modo-adicionar', 'editor-modo-editar', 'editor-modo-apagar');
-    if (modoEditorCalendario !== 'nenhum')
-      grade.classList.add(`editor-modo-${modoEditorCalendario}`);
-  }
-
-  // Cursor do painel lateral do dia também reflete o modo ativo
-  const painelDia = document.getElementById('painel-tarefas-dia');
-  if (painelDia) {
-    painelDia.classList.remove('editor-modo-adicionar', 'editor-modo-editar', 'editor-modo-apagar');
-    if (modoEditorCalendario !== 'nenhum')
-      painelDia.classList.add(`editor-modo-${modoEditorCalendario}`);
+  marcarAcaoEditor(_painelEditorCal, modoEditorCalendario);
+  for (const el of document.querySelectorAll('.grade-dias-mes, #painel-tarefas-dia')) {
+    el.classList.remove('editor-modo-adicionar', 'editor-modo-editar', 'editor-modo-apagar');
+    if (modoEditorCalendario !== 'nenhum') el.classList.add('editor-modo-' + modoEditorCalendario);
   }
 }
 
-// ── Abre / fecha o painel do editor ──────────────────────
 function abrirEditorCalendario() {
-  _garantirPainelEditorCalendario();
-  const aberto = _painelEditorCal.classList.contains('aberto');
-  if (aberto) {
-    fecharEditorCalendario();
-  } else {
-    _painelEditorCal.classList.add('aberto');
-    _sincronizarEstadoEditorUI();
-  }
+  if (!sessao) return;
+  if (_painelEditorCal.classList.contains('aberto')) return fecharEditorCalendario();
+  exibirPainelEditor(_painelEditorCal, true);
+  _sincronizarEstadoEditorUI();
 }
 
 function fecharEditorCalendario() {
-  if (!_painelEditorCal) return;
-  _painelEditorCal.classList.remove('aberto');
   modoEditorCalendario = 'nenhum';
+  if (!_painelEditorCal) return;
+  exibirPainelEditor(_painelEditorCal, false);
   _sincronizarEstadoEditorUI();
 }
 
-// ── Fecha e reseta o editor (troca de aba / logout) ──────
-function resetarEditorCalendario() {
-  modoEditorCalendario = 'nenhum';
-  if (!_painelEditorCal) return;
-  _painelEditorCal.classList.remove('aberto');
-  _sincronizarEstadoEditorUI();
-}
-
-
-/* ══════════════════════════════════════════════════════════
-   Editor de materiais — horário e drive
-   ══════════════════════════════════════════════════════════
-
-   Dois painéis independentes, mesma estrutura do editor do
-   calendário:
-     #painel-editor-horario  → aparece quando #material-horario.material-aberto
-     #painel-editor-drive    → aparece quando #material-drive.material-aberto
-
-   Botões:
-     horário → adicionar aula | editar aula | apagar aula
-     drive   → adicionar drive | editar drive | apagar drive
-
-   Gatilhos:
-     • abertura de .card-material (listener injetado em _renderEstruturaMateriais)
-     • clique no #botao-acao-topo (funcao-editor) na aba material
-     • troca de aba / logout → resetarEditorMaterial()
-   ══════════════════════════════════════════════════════════ */
-
-let modoEditorMaterialHorario = 'nenhum'; // 'nenhum' | 'adicionar' | 'editar' | 'apagar'
-let modoEditorMaterialDrive   = 'nenhum';
-let _painelEditorHorario = null;
-let _painelEditorDrive   = null;
-
-// ── Cria o painel de horário uma única vez ────────────────
-function _garantirPainelEditorHorario() {
-  if (_painelEditorHorario) return;
-
-  _painelEditorHorario = document.createElement('div');
-  _painelEditorHorario.id = 'painel-editor-horario';
-
-  const _criarBtn = (id, svgPaths, label) => {
-    const btn = document.createElement('button');
-    btn.id = id; btn.type = 'button'; btn.className = 'editor-cal-btn';
-    btn.innerHTML = `<svg id="icone-funcao-${label}" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="round" stroke-linejoin="round">${svgPaths}</svg>`;
-    return btn;
-  };
-
-  const btnE = _criarBtn('editor-hor-btn-editar',
-    '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
-    'editar-hor');
-
-  _painelEditorHorario.appendChild(btnE);
-  btnE.setAttribute('aria-label', 'Editar horário');
-  acompanharPainel(_painelEditorHorario);
-  document.body.appendChild(_painelEditorHorario);
-
-  btnE.addEventListener('click', () => _ativarModoEditorMaterial('horario', 'editar'));
-}
-
-// ── Cria o painel de drive uma única vez ──────────────────
-function _garantirPainelEditorDrive() {
-  if (_painelEditorDrive) return;
-
-  _painelEditorDrive = document.createElement('div');
-  _painelEditorDrive.id = 'painel-editor-drive';
-
-  const _criarBtn = (id, svgPaths, label) => {
-    const btn = document.createElement('button');
-    btn.id = id; btn.type = 'button'; btn.className = 'editor-cal-btn';
-    btn.innerHTML = `<svg id="icone-funcao-${label}" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="round" stroke-linejoin="round">${svgPaths}</svg>`;
-    return btn;
-  };
-
-  const btnA = _criarBtn('editor-drv-btn-adicionar',
-    '<path d="M5 12h14"/><path d="M12 5v14"/>',
-    'adicionar-drv');
-  const btnE = _criarBtn('editor-drv-btn-editar',
-    '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
-    'editar-drv');
-  const btnL = _criarBtn('editor-drv-btn-apagar',
-    '<path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>',
-    'apagar-drv');
-
-  _painelEditorDrive.appendChild(btnA);
-  _painelEditorDrive.appendChild(btnE);
-  _painelEditorDrive.appendChild(btnL);
-  btnA.setAttribute('aria-label', 'Adicionar drive');
-  btnE.setAttribute('aria-label', 'Editar drive');
-  btnL.setAttribute('aria-label', 'Apagar drive');
-  acompanharPainel(_painelEditorDrive);
-  document.body.appendChild(_painelEditorDrive);
-
-  btnA.addEventListener('click', () => {
-    // Adicionar: abre o modal diretamente (não entra em modo de seleção)
-    fecharEditorMaterial();
-    _abrirModalDrive(null, false);
-  });
-  btnE.addEventListener('click', () => _ativarModoEditorMaterial('drive', 'editar'));
-  btnL.addEventListener('click', () => _ativarModoEditorMaterial('drive', 'apagar'));
-}
-
-// ── Ativa um modo; clique no mesmo botão desativa ─────────
 function _ativarModoEditorMaterial(tipo, modo) {
   if (tipo === 'horario') {
     modoEditorMaterialHorario = (modoEditorMaterialHorario === modo) ? 'nenhum' : modo;
@@ -1414,87 +1298,52 @@ function _ativarModoEditorMaterial(tipo, modo) {
   }
 }
 
-// ── Sincroniza classes visuais dos botões ─────────────────
 function _sincronizarEstadoEditorMaterialUI(tipo) {
-  const painel = tipo === 'horario' ? _painelEditorHorario : _painelEditorDrive;
-  const modo   = tipo === 'horario' ? modoEditorMaterialHorario : modoEditorMaterialDrive;
-  const prefixo = tipo === 'horario' ? 'editor-hor-btn' : 'editor-drv-btn';
+  const horario = tipo === 'horario';
+  const painel = horario ? _painelEditorHorario : _painelEditorDrive;
+  const modo = horario ? modoEditorMaterialHorario : modoEditorMaterialDrive;
   if (!painel) return;
+  marcarAcaoEditor(painel, modo);
 
-  painel.querySelectorAll('.editor-cal-btn').forEach(btn => btn.classList.remove('ativo'));
-  if (modo !== 'nenhum') {
-    const el = painel.querySelector(`#${prefixo}-${modo}`);
-    if (el) el.classList.add('ativo');
+  if (horario) {
+    const coluna = document.querySelector('.coluna-aulas.aula-mostrada');
+    if (!coluna) return;
+    coluna.classList.toggle('editor-modo-editar', modo === 'editar');
+    coluna.querySelectorAll('.aula-span-editavel').forEach(el => configurarTecladoAula(el, modo));
+    return;
   }
-
-  // Cursor na coluna mostrada do horário
-  if (tipo === 'horario') {
-    const colMostrada = document.querySelector('.coluna-aulas.aula-mostrada');
-    if (colMostrada) {
-      colMostrada.classList.remove('editor-modo-editar');
-      if (modo === 'editar') colMostrada.classList.add('editor-modo-editar');
-      colMostrada.querySelectorAll('.aula-span-editavel').forEach(el => configurarTecladoAula(el, modo));
-    }
-  }
-
-  // Cursor nos cards de drive
-  if (tipo === 'drive') {
-    const lista = document.getElementById('lista-drives');
-    if (lista) {
-      lista.classList.remove('editor-modo-editar', 'editor-modo-apagar');
-      if (modo !== 'nenhum') lista.classList.add(`editor-modo-${modo}`);
-    }
+  for (const lista of document.querySelectorAll('#lista-drives, #lista-plataformas')) {
+    lista.classList.remove('editor-modo-editar', 'editor-modo-apagar');
+    if (modo !== 'nenhum' && lista.closest('.material-aberto')) lista.classList.add('editor-modo-' + modo);
   }
 }
 
-// ── Abre o painel correto conforme o card aberto ──────────
 function abrirEditorMaterial() {
-  const horarioAberto = document.querySelector('#material-horario.material-aberto');
-  const driveAberto   = document.querySelector('#material-drive.material-aberto');
-
-  if (horarioAberto) {
-    _garantirPainelEditorHorario();
-    const aberto = _painelEditorHorario.classList.contains('aberto');
-    if (aberto) {
-      fecharEditorMaterial();
-    } else {
-      if (_painelEditorDrive) _painelEditorDrive.classList.remove('aberto');
-      _painelEditorHorario.classList.add('aberto');
-      _sincronizarEstadoEditorMaterialUI('horario');
-    }
-    return;
+  if (!sessao) return;
+  const card = document.querySelector('#material-horario.material-aberto, #material-drive.material-aberto, #material-plataformas.material-aberto');
+  if (!card) return;
+  const horario = card.id === 'material-horario';
+  const painel = horario ? _painelEditorHorario : _painelEditorDrive;
+  if (painel.classList.contains('aberto')) return fecharEditorMaterial();
+  if (!horario) {
+    const material = card.id === 'material-plataformas' ? 'plataforma' : 'drive';
+    painel.dataset.material = material;
+    for (const btn of painel.children) btn.setAttribute('aria-label', btn.dataset.acao + ' ' + material);
   }
-
-  if (driveAberto) {
-    _garantirPainelEditorDrive();
-    const aberto = _painelEditorDrive.classList.contains('aberto');
-    if (aberto) {
-      fecharEditorMaterial();
-    } else {
-      if (_painelEditorHorario) _painelEditorHorario.classList.remove('aberto');
-      _painelEditorDrive.classList.add('aberto');
-      _sincronizarEstadoEditorMaterialUI('drive');
-    }
-  }
+  exibirPainelEditor(painel, true);
+  _sincronizarEstadoEditorMaterialUI(horario ? 'horario' : 'drive');
 }
 
 function fecharEditorMaterial() {
+  modoEditorMaterialHorario = modoEditorMaterialDrive = 'nenhum';
   if (_painelEditorHorario) {
-    _painelEditorHorario.classList.remove('aberto');
-    modoEditorMaterialHorario = 'nenhum';
+    exibirPainelEditor(_painelEditorHorario, false);
     _sincronizarEstadoEditorMaterialUI('horario');
   }
   if (_painelEditorDrive) {
-    _painelEditorDrive.classList.remove('aberto');
-    modoEditorMaterialDrive = 'nenhum';
+    exibirPainelEditor(_painelEditorDrive, false);
     _sincronizarEstadoEditorMaterialUI('drive');
   }
-}
-
-function resetarEditorMaterial() {
-  modoEditorMaterialHorario = 'nenhum';
-  modoEditorMaterialDrive   = 'nenhum';
-  fecharEditorMaterial();
 }
 
 // ── Intercepta o clique em dias / cards do calendário ────
@@ -1545,34 +1394,14 @@ function _interceptarCliqueCalendarioEditor(e) {
 
 // ── MODO ADICIONAR — navega para o formulário e preenche a data ──
 async function _abrirFormularioComData(dataStr) {
-  const partes = (dataStr || '').split('/');
-  const dia = partes[0] || '';
-  const mes = partes[1] || '';
-  const ano = partes[2] || '';
-
   // Move o indicator para o botão + sem disparar listeners
   const btnNavAdd = document.getElementById('botao-navbar-adicionar');
   if (btnNavAdd) {
     moverParaBtn(btnNavAdd);
     atualizarNomeAba('botao-navbar-adicionar');
   }
-
-  // Monta o formulário diretamente (sem .click())
-  await abrirModalCadastroTarefa();
-
-  // Preenche os campos depois que o DOM do formulário está pronto
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      const campoDia = document.getElementById('dia');
-      const campoMes = document.getElementById('mes');
-      const campoAno = document.getElementById('ano');
-      if (campoDia) campoDia.value = dia;
-      if (campoMes) campoMes.value = mes;
-      if (campoAno) campoAno.value = ano;
-      const campoDataLi = document.querySelector('.campo-data');
-      if (campoDataLi) campoDataLi.classList.remove('erro-envio');
-    });
-  });
+  // Uma data escolhida no calendário altera só a atividade que estava aberta.
+  await abrirModalCadastroTarefa(null, dataStr);
 }
 
 // ── MODO EDITAR — abre formulário pré-preenchido com os dados do card ──
@@ -1589,29 +1418,30 @@ function _abrirFormularioEdicaoCalendario(card) {
   const btnNavAdd = document.getElementById('botao-navbar-adicionar');
   if (btnNavAdd) {
     moverParaBtn(btnNavAdd);
-    atualizarNomeAba('botao-navbar-adicionar');
   }
   abrirModalCadastroTarefa(item);
+  atualizarNomeAba('botao-navbar-adicionar');
 }
 
-// ── MODO APAGAR — overlay de confirmação criado sob demanda ──
-const _timersFechamentoConfirmacao = new WeakMap();
+// Aguarda só a janela e o fundo. Animações internas podem ser contínuas.
+function aguardarMovimentoModal(...elementos) {
+  const movimentos = elementos.flatMap(el => el.getAnimations()).filter(a =>
+    a.transitionProperty === 'transform' || a.transitionProperty === 'opacity'
+  );
+  return Promise.allSettled(movimentos.map(a => a.finished));
+}
 
+async function recolherModal(overlay, aoRecolher) {
+  if (!overlay?.classList.contains('aberto')) return;
+  overlay.inert = true;
+  overlay.classList.remove('aberto');
+  await aguardarMovimentoModal(overlay, overlay.firstElementChild);
+  if (overlay.isConnected && !overlay.classList.contains('aberto')) aoRecolher?.(overlay);
+}
+
+// As confirmações são reutilizadas. Reabrir inverte a transição em curso.
 function _abrirModalConfirmacao(overlay) {
   if (!overlay) return;
-
-  const timerPendente = _timersFechamentoConfirmacao.get(overlay);
-  if (timerPendente) {
-    clearTimeout(timerPendente);
-    _timersFechamentoConfirmacao.delete(overlay);
-  }
-
-  const card = overlay.querySelector(
-    '.modal-confirmacao-apagar, .modal-confirmacao-acessar'
-  );
-
-  overlay.classList.remove('saindo');
-  if (card) card.classList.remove('saindo');
   overlay.inert = false;
   overlay.classList.add('aberto');
   if (document.activeElement?.matches(':focus-visible')) {
@@ -1620,29 +1450,9 @@ function _abrirModalConfirmacao(overlay) {
 }
 
 function _fecharModalConfirmacao(overlay) {
-  if (
-    !overlay ||
-    !overlay.classList.contains('aberto') ||
-    overlay.classList.contains('saindo')
-  ) {
-    return;
-  }
-
-  const card = overlay.querySelector(
-    '.modal-confirmacao-apagar, .modal-confirmacao-acessar'
-  );
-
+  if (!overlay) return;
   overlay.inert = true;
-  overlay.classList.add('saindo');
-  if (card) card.classList.add('saindo');
-
-  const timer = setTimeout(() => {
-    overlay.classList.remove('aberto', 'saindo');
-    if (card) card.classList.remove('saindo');
-    _timersFechamentoConfirmacao.delete(overlay);
-  }, 260);
-
-  _timersFechamentoConfirmacao.set(overlay, timer);
+  overlay.classList.remove('aberto');
 }
 
 let _overlayApagar = null;
@@ -1827,9 +1637,9 @@ const normalizarTexto = (t) =>
 function dataCivilJiesc(texto){
   return texto?.includes('/') ? Recorrencia.dia(texto) : null;
 }
-function dataFormularioJiesc(){
+function dataFormularioJiesc(dados){
  return ['dia','mes','ano'].map(id=>{
-  const valor=document.getElementById(id)?.value||'';
+  const valor=dados?.[id] ?? document.getElementById(id)?.value ?? '';
   return id==='ano'?valor:valor.padStart(2,'0');
  }).join('/');
 }
@@ -2252,28 +2062,31 @@ atualizarFavicon();
       const r = await fetch('/api/sala/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ codigo })
+        body: JSON.stringify({ codigo, sala_id: _atividadeNotificacaoPendente?.salaId })
       });
       const json = await r.json();
 
       if (!r.ok) {
-        mostrarErro(r.status >= 500 ? 'Serviço indisponível. Tente novamente.' : 'Código inválido.');
+        mostrarErro(r.status === 403 ? 'Código da sala da atividade incorreto.' :
+          r.status >= 500 ? 'Serviço indisponível. Tente novamente.' : 'Código inválido.');
         return;
       }
 
-      if (
-        _atividadeNotificacaoPendente &&
-        Number(json.id) !== Number(_atividadeNotificacaoPendente.salaId)
-      ) {
-        mostrarErro('Código da sala da atividade incorreto.');
-        return;
-      }
 
       /* Código correto — salva sala e fecha o modal */
       window._salaAtual = { id: json.id, nome: json.nome, codigo: json.codigo };
       window._codigoSalaAtual = json.codigo; // compatibilidade com código existente
 
       try { localStorage.setItem('salaAtual', JSON.stringify(window._salaAtual)); } catch(e) {}
+
+      // Uma notificação também pode levar a outra sala sem passar pelas configurações.
+      if (sessao && _atividadeNotificacaoPendente) {
+        const { atividadeId, salaId, ocorrencia } = _atividadeNotificacaoPendente;
+        const params = new URLSearchParams({ atividade: atividadeId, sala: salaId });
+        if (ocorrencia) params.set('ocorrencia', ocorrencia);
+        location.replace('/calendario?' + params);
+        return;
+      }
 
       overlay.classList.remove('aberto');
       overlay.style.pointerEvents = 'none';
@@ -2318,10 +2131,10 @@ let sequenciaNomeAba=0;
 let animacaoNomeAba=null;
 let nomeAbaInicializado=false;
 let ultimoIdNomeAba=null;
-async function atualizarNomeAba(btnId) {
+async function atualizarNomeAba(btnId, sentidoAtividade) {
   if(!nomesAbas[btnId])return;
   const ordem=[...document.querySelectorAll('.nav-btn')].map(el=>el.id);
-  const sentido=ordem.indexOf(btnId)>=ordem.indexOf(ultimoIdNomeAba)?1:-1;
+  const sentido=sentidoAtividade ?? (ordem.indexOf(btnId)>=ordem.indexOf(ultimoIdNomeAba)?1:-1);
   ultimoIdNomeAba=btnId;
   const seq=++sequenciaNomeAba;
   animacaoNomeAba?.cancel();
@@ -2334,10 +2147,41 @@ async function atualizarNomeAba(btnId) {
   atualizarNomeAbaSemTransicao(btnId);animacaoNomeAba.cancel();
   animacaoNomeAba=abaNome.animate([{opacity:0,translate:(-sentido*12)+'px'},{opacity:1,translate:'0px'}],{duration:220,easing:'ease-out'});
 }
+
+function posicaoFormularioSalvo() {
+  const sala = window._salaAtual?.id, usuario = sessao?.id;
+  const id = window.rascunhosAtividade.edicaoPendente(sala, usuario);
+  return window.rascunhosAtividade.abrir(sala, usuario, id && {id})?.posicao()
+    ?? {total:1, indice:0, edicao:id};
+}
+
+function acaoFormulario(edicao) {
+  return edicao ? 'editar' : 'adicionar';
+}
+
+function atualizarBotaoFormulario(edicao) {
+  if (!sessao) return;
+  btnAdd.dataset.dica = acaoFormulario(edicao);
+  btnAdd.setAttribute('aria-label', edicao ? 'Editar tarefa' : 'Adicionar tarefa');
+}
+
+function subtituloAtividade(total, indice, edicao) {
+  return total > 1 ? 'atividade ' + (indice + 1) : acaoFormulario(edicao);
+}
+
+function subtituloFormulario() {
+  const atual = document.getElementById('formu')?.dataset.subtitulo;
+  if (atual) return atual;
+  // A animação do título pode chegar antes do formulário e dos anexos.
+  const {total, indice, edicao} = posicaoFormularioSalvo();
+  return subtituloAtividade(total, indice, edicao);
+}
+
 function atualizarNomeAbaSemTransicao(btnId) {
   const aba = nomesAbas[btnId];
   if (aba !== undefined) {
-    abaNome.textContent = aba.nome;
+    const subtitulo = aba.id === 'aba-adicionar' && subtituloFormulario();
+    abaNome.textContent = subtitulo || aba.nome;
     abaNome.id = aba.id;
   }
 }
@@ -2407,6 +2251,11 @@ async function renderAbaAtiva(btnId) {
 }
 async function transicionarPainel(renderizar, animarEntrada = true, sentido = 1) {
   const sequencia=++sequenciaPainel;
+  // A troca de aba desmonta o dia junto com o calendário.
+  if (abaTarefas?.isConnected) {
+    await recolherDiaAntesDeNavegar();
+    if (sequencia !== sequenciaPainel) return;
+  }
   const reduzir=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const painel=conteudoTipo;
   const opacidade=getComputedStyle(painel).opacity;
@@ -2924,7 +2773,8 @@ function _preencherAutorHorario(span, aula) {
   span.textContent = _formatarNomeProfHorario(aula?.professor, aula?.prefixo_autor);
   if (!aula) return;
   window.areaAtividade.rotularMaterial(span, aula);
-  if (aula.professor) span.title += ' · ' + nomeComFuncao(aula.professor, aula.prefixo_autor);
+  if (span.classList.contains('aula-integrado')) span.dataset.textoBrilho = span.textContent;
+  if (aula.professor) span.dataset.dica += ' · ' + nomeComFuncao(aula.professor, aula.prefixo_autor);
 }
 
 function _diaUtilHoje() {
@@ -2988,16 +2838,7 @@ function _renderEstruturaMateriais() {
               </svg>
             </span>
           </div>
-          <div class="conteudo-material">
-            <div class="card-plataforma" id="portal-1">
-              <div class="baner-plataforma"><div class="blob-itin"></div><div class="blob-hum"></div><div class="blob-nat"></div><h2>PORTAL SESI EDUCAÇÃO</h2></div>
-              <div class="dados-plataforma"><h2>Acesse o portal oficial</h2><div class="pontos-material"><span id="p1-material"></span><span id="p2-material"></span><span id="p3-material"></span><span id="p4-material"></span></div></div>
-            </div>
-            <div class="card-plataforma" id="portal-2">
-              <div class="baner-plataforma"><div class="blob-p2-mid"></div><div class="blob-p2-dark1"></div><div class="blob-p2-dark2"></div><h2>PORTAL DO ESTUDANTE</h2></div>
-              <div class="dados-plataforma"><h2>Ver detalhes acadêmicos</h2><div class="pontos-material"><span id="p1-material"></span><span id="p2-material"></span><span id="p3-material"></span><span id="p4-material"></span></div></div>
-            </div>
-          </div>
+          <div class="conteudo-material" id="lista-plataformas"></div>
         </div>
 
       </div>
@@ -3032,6 +2873,7 @@ function _renderEstruturaMateriais() {
         card.classList.add('material-aberto');
         containerPainel.classList.add('tem-aberto');
 
+        if (card.id === 'material-plataformas') window.plataformas.abrir();
         // Drive: sempre recarrega ao abrir, com tela de carregamento
         if (card.id === 'material-drive') {
           const listaDrive = conteudoTipo.querySelector('#lista-drives');
@@ -3047,20 +2889,6 @@ function _renderEstruturaMateriais() {
     });
   });
 
-  // Portais — confirmação antes de abrir, impede que o clique suba para o card-material
-  const _portaisLinks = {
-    'portal-1': { url: 'https://www.sesieducacao.com.br/publico/index.php', nome: 'Portal SESI Educação' },
-    'portal-2': { url: 'https://sesigoias.com.br/portal-aluno/',            nome: 'Portal do Estudante'  },
-  };
-  Object.entries(_portaisLinks).forEach(([id, { url, nome }]) => {
-    const el = conteudoTipo.querySelector('#' + id);
-    if (!el) return;
-    habilitarBotao(el, nome);
-    el.addEventListener('click', (e) => {
-      e.stopPropagation();
-      _exibirConfirmacaoAcessarPlataforma(url, nome);
-    });
-  });
 }
 
 /* Carrega os dados em background e atualiza o carrossel/drive */
@@ -3210,7 +3038,20 @@ function _iniciarCarrosselHorario() {
   conteudoTipo.querySelector('#btn-dia-next').addEventListener('click', () => navegar('next'));
 }
 
-function _iniciarCardDrive() {
+// A ordenação estável preserva a ordem original de cada grupo ao desarquivar.
+function ordenarMateriais(itens) {
+  return itens.slice().sort((a, b) => Number(!!a.arquivado) - Number(!!b.arquivado));
+}
+
+function mostrarMaterialSalvo(card) {
+  if (!card?.closest('.material-aberto')) return;
+  card.scrollIntoView({
+    block: 'nearest',
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+  });
+}
+
+function _iniciarCardDrive(idMovido = null) {
   const lista = conteudoTipo.querySelector('#lista-drives');
   if (!lista) return;
 
@@ -3236,25 +3077,30 @@ function _iniciarCardDrive() {
     return mapa[norm] || '';
   }
 
-  drivesGuia.forEach(d => {
+  let movido;
+  ordenarMateriais(drivesGuia).forEach(d => {
     const classeArea = _areaParaClasseDrive(d.area);
     const nomeProf   = d.professor ? nomeComFuncao(d.professor, d.prefixo_autor) : '—';
     const areaLabel  = d.nome_area || d.area || '—';
 
     const card = document.createElement('div');
     card.className = 'card-drive' + (classeArea ? ' ' + classeArea : '');
+    if (d.arquivado) {
+      card.classList.add('material-arquivado');
+      card.setAttribute('aria-description', 'arquivado');
+    }
     if (sessao || d.link) habilitarBotao(card, 'Drive de ' + nomeProf + ', ' + areaLabel);
     card.innerHTML = `
       <div class="area-drive"><h2></h2></div>
       <div class="dados-drive">
         <h2 class="nome-autor"></h2>
-        <div class="pontos-material"><span id="p1-material"></span><span id="p2-material"></span><span id="p3-material"></span><span id="p4-material"></span></div>
+        <div class="pontos-material" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
       </div>
     `;
 
     const autorDrive = card.querySelector('.dados-drive h2');
     autorDrive.textContent = nomeProf;
-    autorDrive.title = nomeProf;
+    autorDrive.dataset.dicaCorte = '';
     window.areaAtividade.rotularMaterial(card,d);
     if (sessao) {
       card.classList.add('card-drive-editavel');
@@ -3280,7 +3126,9 @@ function _iniciarCardDrive() {
     }
 
     lista.appendChild(card);
+    if (idMovido != null && d.id === idMovido) movido = card;
   });
+  mostrarMaterialSalvo(movido);
 }
 
 function _iniciarRelogioMateriais() {
@@ -3950,6 +3798,7 @@ function criarNavbar(barra) {
     }
 
     atual = i;
+    gesto?.aoTrocarIcone?.(i);
   }
 
   function posicionarSimbolo(s, px, py, peso) {
@@ -4139,8 +3988,162 @@ function criarNavbar(barra) {
     destino.click();
   }
 
+  // A aba ativa recebe o ponteiro na bolinha móvel, e as outras no botão.
+  function instalarLimpeza() {
+    const {duracao, posMs, velocidadeVolta, alturaMare, balancoDaMare,
+      giroFlutuante, prepararAnel, acompanhar} = giroMais;
+    const adicionar = buscar('#botao-navbar-adicionar');
+    const trilha = simbolos[botoes.indexOf(adicionar)].trilha;
+    // O desenho gira no próprio eixo, dentro do grupo que acompanha o arraste.
+    const mais = document.createElementNS(trilha.namespaceURI, 'g');
+    mais.style.transition = 'none';
+    mais.append(trilha.firstElementChild);
+    trilha.append(mais);
+    const anelMovel = prepararAnel(indicador);
+    const anelFixo = prepararAnel(adicionar);
+    let giro = null;
+
+    function terminar() {
+      giro?.controle.abort();
+      giro = null;
+      mais.removeAttribute('transform');
+      anelMovel(0, 0);
+      anelFixo(0, 0);
+      return false;
+    }
+
+    function tempoDoGiro(agora) {
+      return Math.max(0, giro.voltando
+        ? (giro.fim - agora) * velocidadeVolta
+        : agora - giro.inicio);
+    }
+
+    function animarMais() {
+      if (!giro) return false;
+      const foraDoMais = giro.alvo === indicador && botoes[atual] !== adicionar;
+      const tempo = tempoDoGiro(performance.now());
+      if (giro.concluido && tempo >= duracao + posMs) return terminar();
+      if (foraDoMais || (giro.voltando && !tempo)) {
+        if (giro.controle.signal.aborted) return terminar();
+        // Esconda o anel sem perder o contato enquanto outra opção é pré-visualizada.
+        giro.anel(0, 0);
+        mais.removeAttribute('transform');
+        return false;
+      }
+      const t = Math.min(1, tempo / duracao);
+      const pos = giro.concluido ? Math.max(0, tempo - duracao) : 0;
+      giro.anel(t, pos, reduzir.matches);
+      if (!reduzir.matches) {
+        const dy = balancoDaMare(t, pos) * alturaMare * diametro / 64;
+        const graus = giroFlutuante(t, pos) * 180 / Math.PI;
+        mais.setAttribute('transform', 'translate(0 ' + dy + ') rotate(' + graus + ')');
+      } else mais.removeAttribute('transform');
+      return true;
+    }
+
+    const ehMais = alvo => alvo === adicionar || (alvo === indicador && botoes[confirmada] === adicionar);
+    for (const alvo of [indicador, adicionar]) {
+      alvo.addEventListener('contextmenu', e => {
+        if (sessao && ehMais(alvo)) e.preventDefault();
+      });
+      alvo.addEventListener('pointerdown', e => {
+        if (!ehMais(alvo) || !sessao || !e.isPrimary || e.button !== 0 || adicionar.disabled) return;
+        const movel = alvo === indicador;
+        if (movel && (gesto?.id !== e.pointerId || atual !== confirmada)) return;
+        const inicio = confirmada, usuario = sessao, sala = window._salaAtual?.id;
+        const id = window.rascunhosAtividade.edicaoPendente(sala, usuario.id);
+        const salvo = window.rascunhosAtividade.abrir(sala, usuario.id, id && {id});
+        const form = window._formState;
+        const preenchido = () => movel
+          ? form === window._formState && form?.podeLimpar()
+          : salvo?.preenchido();
+        if (!preenchido()) return;
+
+        const agora = performance.now();
+        const retomar = giro?.voltando && giro.alvo === alvo && giro.form === form &&
+          giro.usuario === usuario && giro.chave === salvo?.chave;
+        const credito = retomar ? tempoDoGiro(agora) : 0;
+        if (giro && !retomar) terminar();
+        const controle = new AbortController();
+        const opcoes = {signal:controle.signal, capture:true};
+        giro = {inicio:agora - credito, controle, alvo, form, usuario, chave:salvo?.chave,
+          anel:movel ? anelMovel : anelFixo};
+        let tempo;
+        function recuar() {
+          clearTimeout(tempo);
+          if (giro.voltando) return;
+          const agora = performance.now();
+          giro.fim = agora + Math.min(duracao, tempoDoGiro(agora)) / velocidadeVolta;
+          giro.voltando = true;
+        }
+        function cancelar() {
+          if (controle.signal.aborted) return;
+          controle.abort();
+          recuar();
+          if ((movel && atual !== inicio) || !tempoDoGiro(performance.now())) terminar();
+        }
+        function avancar() {
+          if (movel && (gesto?.id !== e.pointerId || confirmada !== inicio)) return terminar();
+          if (movel && atual !== inicio) return;
+          const agora = performance.now();
+          const acumulado = tempoDoGiro(agora);
+          giro.inicio = agora - acumulado;
+          giro.voltando = false;
+          agendar(animarMais);
+          tempo = setTimeout(concluir, Math.ceil(duracao - acumulado));
+        }
+        function concluir() {
+          if (document.hidden || inicio !== confirmada || usuario !== sessao || sala !== window._salaAtual?.id ||
+              adicionar.disabled || (movel && (gesto?.id !== e.pointerId || atual !== inicio)) ||
+              !preenchido()) return cancelar();
+          controle.abort();
+          giro.concluido = true;
+          if (movel) {
+            cancelarGesto();
+            form.limpar();
+          } else {
+            salvo.limpar();
+            adicionar.click();
+          }
+        }
+        const movimento = movel && acompanhar(e, alvo.getBoundingClientRect().width, recuar, avancar);
+        // Trocar o ícone durante o arraste não confirma a navegação.
+        if (movel) gesto.aoTrocarIcone = i => {
+          if (i !== inicio) return recuar();
+          movimento.voltarAoMais();
+          // Ao voltar, mostre o recuo que ainda resta durante a espera.
+          agendar(animarMais);
+        };
+        controle.signal.addEventListener('abort', () => {
+          clearTimeout(tempo);
+          if (movel) {
+            movimento.encerrar();
+            if (gesto?.id === e.pointerId) delete gesto.aoTrocarIcone;
+          }
+        }, {once:true});
+        avancar();
+        window.addEventListener('pointermove', evento => {
+          if (evento.pointerId !== e.pointerId) return;
+          if (movel) movimento.mover(evento);
+          else if (Math.hypot(evento.clientX - e.clientX, evento.clientY - e.clientY) >= 10) cancelar();
+        }, opcoes);
+        window.addEventListener('pointerup', evento => {
+          if (evento.pointerId !== e.pointerId) return;
+          if (!giro.voltando && tempoDoGiro(performance.now()) >= duracao) concluir();
+          else cancelar();
+        }, opcoes);
+        for (const tipo of ['pointercancel','lostpointercapture','pointerdown','blur','pagehide']) {
+          window.addEventListener(tipo, cancelar, {...opcoes, capture:tipo !== 'blur'});
+        }
+        document.addEventListener('visibilitychange', cancelar, opcoes);
+        if (!movel) alvo.addEventListener('pointerleave', cancelar, opcoes);
+      });
+    }
+  }
+
   function ligarControles() {
     indicador.addEventListener('pointerdown', segurar);
+    instalarLimpeza();
     indicador.addEventListener('pointermove', arrastar);
     for (const nome of ['pointerup', 'pointercancel', 'lostpointercapture']) {
       indicador.addEventListener(nome, soltar);
@@ -4298,8 +4301,8 @@ buttons.forEach(btn => btn.addEventListener('click', () => {
   }
   moverParaBtn(btn);
   atualizarNomeAba(btn.id);
-  resetarEditorCalendario();
-  resetarEditorMaterial();
+  fecharEditorCalendario();
+  fecharEditorMaterial();
   renderAbaAtiva(btn.id);
   atualizarModoBotaoAcao(sessao ? 'admin' : 'aluno', btn.id);
 }));
@@ -4310,7 +4313,8 @@ buttons.forEach(btn => btn.addEventListener('click', () => {
   moverParaBtn(initBtn);
   atualizarNomeAba('btn-calendario');
   // Os módulos defer precisam estar prontos antes da primeira renderização.
-  window.addEventListener('DOMContentLoaded', () => {
+  window.addEventListener('DOMContentLoaded', async () => {
+    await sessaoInicial;
     if (!conteudoTipo.firstElementChild) renderAbaAtiva('btn-calendario');
   }, { once: true });
   atualizarModoBotaoAcao('aluno', 'btn-calendario'); // estado inicial: aluno, calendário
@@ -4351,7 +4355,10 @@ function fecharModalLogin(loginBemSucedido) {
   }
 }
 
-btnAdd.addEventListener('click', abrirModalLogin);
+btnAdd.addEventListener('click', evento => {
+  if (sessao) abrirModalCadastroTarefa();
+  else abrirModalLogin(evento);
+});
 btnFecharModal.addEventListener('click', (e) => {
   e.stopPropagation();
   fecharModalLogin(false);
@@ -4368,34 +4375,75 @@ document.addEventListener('keydown', (e) => {
 });
 
 
-/* ══════════════════════════════════════════════════════════
-   Após login — aplica sessão e troca botão +
-   ══════════════════════════════════════════════════════════ */
+/* A restauração mantém a aba solicitada. Só o login manual abre o formulário. */
 function aplicarSessaoRepre(data) {
-  sessao = { username: data.username, role: data.role };
+  sessao = { id:data.id, username:data.username, role:data.role };
+  nomesAbas[btnAdd.id] = { nome: 'adicionar', id: 'aba-adicionar' };
+  atualizarBotaoFormulario(posicaoFormularioSalvo().edicao);
+  atualizarModoBotaoAcao('admin', document.querySelector('.nav-btn.active')?.id);
+  montarPaineisEditor();
+}
 
-  // adiciona btn-add ao mapa dinamicamente — a partir daqui o sistema cuida sozinho
-  nomesAbas['botao-navbar-adicionar'] = { nome: 'adicionar', id: 'aba-adicionar' };
+async function restaurarSessaoAdmin() {
+  const salaId = Number(window._salaAtual?.id);
+  if (!Number.isSafeInteger(salaId) || salaId <= 0) return;
+  try {
+    const resposta = await fetch('/api/sessao?sala_id=' + salaId, {
+      method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(6000),
+    });
+    if (!resposta.ok) return;
+    const { usuario } = await resposta.json();
+    if (usuario && Number(usuario.sala_id) === salaId && Number(window._salaAtual?.id) === salaId) {
+      aplicarSessaoRepre(usuario);
+    }
+  } catch {
+    // Sem confirmação do servidor, a sala abre somente para consulta.
+  }
+}
 
-  btnAdd.title = 'Adicionar tarefa';
-  btnAdd.setAttribute('aria-label', btnAdd.title);
-  btnAdd.removeEventListener('click', abrirModalLogin);
-  btnAdd.addEventListener('click', () => abrirModalCadastroTarefa());
+try { localStorage.removeItem('usuarioLogado'); } catch {}
+const sessaoInicial = restaurarSessaoAdmin();
 
-  moverParaBtn(btnAdd);
-  atualizarNomeAba('botao-navbar-adicionar');
+window.addEventListener('storage', evento => {
+  if (evento.key === 'salaAtual' || evento.key === null) location.replace('/calendario');
+  else if (evento.key === 'saidaAdmin' && sessao) location.reload();
+  else if (sessao && !window._formState && evento.key?.startsWith('quadro:rascunho:')) {
+    atualizarBotaoFormulario(posicaoFormularioSalvo().edicao);
+  }
+});
 
-  // Agora é admin — recalcula o botão para a aba que ficou ativa
-  atualizarModoBotaoAcao('admin', 'botao-navbar-adicionar');
+window.addEventListener('pageshow', evento => {
+  if (evento.persisted) location.reload();
+});
 
-  // Cria os painéis agora (sem .aberto) para que a transição CSS
-  // já exista no DOM antes do primeiro clique no lápis
-  _garantirPainelEditorCalendario();
-  _garantirPainelEditorHorario();
-  _garantirPainelEditorDrive();
-
-  fecharModalLogin(true);
-  abrirModalCadastroTarefa();
+async function sairPelasConfiguracoes(evento) {
+  const botao = evento.currentTarget;
+  const trocarSala = botao.id === 'botao-sair-sala';
+  const painel = botao.closest('#lista-manual');
+  const botoes = painel.querySelectorAll('.manual-config-sair-sala');
+  const mensagem = painel.querySelector('#mensagem-saida');
+  mensagem.textContent = '';
+  botoes.forEach(item => { item.disabled = true; });
+  try {
+    const resposta = await fetch('/api/logout', {
+      method: 'POST', cache: 'no-store', keepalive: true, signal: AbortSignal.timeout(10000),
+    });
+    if (!resposta.ok || !(await resposta.json()).ok) throw new Error();
+  } catch {
+    mensagem.textContent = 'Não foi possível sair. Verifique a conexão e tente de novo.';
+    botoes.forEach(item => { item.disabled = false; });
+    return;
+  }
+  sessao = null;
+  await recolherModal(painel.closest('.modal-overlay'));
+  if (trocarSala) {
+    window._salaAtual = window._codigoSalaAtual = null;
+    try { localStorage.removeItem('salaAtual'); } catch {}
+    location.replace('/calendario');
+  } else {
+    try { localStorage.setItem('saidaAdmin', String(Date.now())); } catch {}
+    location.replace('/configuracoes-funcao-de-uso');
+  }
 }
 
 
@@ -4465,12 +4513,14 @@ const _htmlFormulario = `
       </li>
       <li class="bloco-descricao">
         <a class="nome-campo">Descrição:</a>
-        <input id="entrada-titulo" name="entrada-titulo" autocomplete="off" placeholder="título aqui..." type="text">
+        <div class="fundo-titulo">
+          <input id="entrada-titulo" name="entrada-titulo" autocomplete="off" placeholder="título aqui..." type="text">
+        </div>
         <div id="container-detalhes">
           <textarea id="entrada-detalhes" name="entrada-detalhes" placeholder="detalhes aqui..." rows="50"></textarea>
           <div class="preview-detalhes" aria-hidden="true"></div>
           <div id="botoes-descricao">
-            <button type="button" id="botao-remover-descricao" aria-label="Remover descrição">
+            <button type="button" id="botao-remover-descricao" aria-label="Remover atividade">
               <svg id="icone-tampa-lixeira" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
               </svg>
@@ -4480,7 +4530,7 @@ const _htmlFormulario = `
                 <path d="M5 6h14"/>
               </svg>
             </button>
-            <label for="bloco-arquivo-anexo" id="botao-anexar-arquivo">
+            <label for="bloco-arquivo-anexo" id="botao-anexar-arquivo" data-dica="anexar">
               <svg id="icone-pasta-tras" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M4 20a2 2 0 0 1 -2-2V8a2 2 0 0 1 2-2h7.9a2 2 0 0 0 1.69-.9L14.4 3.9A2 2 0 0 1 16.07 3H20a2 2 0 0 1 2 2v13a2 2 0 0 1 -2 2Z"/>
               </svg>
@@ -4492,7 +4542,7 @@ const _htmlFormulario = `
               </svg>
               <input type="file" id="bloco-arquivo-anexo" name="bloco-arquivo-anexo" class="input-arquivo-oculto" multiple>
             </label>
-            <button type="button" id="botao-expandir" aria-label="Expandir detalhes">
+            <button type="button" id="botao-expandir" data-dica="expandir" aria-label="Expandir detalhes">
               <input type="hidden" id="marcador-tem-anexo" name="marcador-tem-anexo" value="0">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
                 <g transform="translate(18 6)">
@@ -4510,17 +4560,17 @@ const _htmlFormulario = `
       <li id="secao-envio">
         <button type="submit" id="botao-postar">Postar</button>
         <div class="secao-duplica">
-          <button type="button" id="botao-descricao-anterior" aria-label="Descrição anterior">
+          <button type="button" id="botao-descricao-anterior" aria-label="Atividade anterior">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
               <path d="m15 18-6-6 6-6"/>
             </svg>
           </button>
-          <button type="button" id="botao-adicionar-descricao" aria-label="Adicionar descrição">
+          <button type="button" id="botao-adicionar-descricao" aria-label="Duplicar atividade">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
               <path d="M5 12h14"/><path d="M12 5v14"/>
             </svg>
           </button>
-          <button type="button" id="botao-descricao-seguinte" aria-label="Próxima descrição">
+          <button type="button" id="botao-descricao-seguinte" aria-label="Próxima atividade">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
               <path d="m9 18 6-6-6-6"/>
             </svg>
@@ -4536,24 +4586,46 @@ const _htmlFormulario = `
    Inicializar toda a lógica do formulário após montagem no DOM
    (equivalente ao index.js, executado no contexto do conteudo-tipo)
    ══════════════════════════════════════════════════════════ */
-function _inicializarLogicaFormulario(itemEdicao) {
+function _inicializarLogicaFormulario(itemEdicao, dataEscolhida) {
+  // Um só formulário visível. Cada atividade tem seus próprios valores e anexos.
+  const limiteAtividades = 5;
+  const formulario = document.getElementById('formu');
   const state = {
-    descricoes: [0],
+    atividades: [{ edicao: itemEdicao, arquivos: [], erros: [] }],
     currentIndex: 0,
-    maxDescricoes: 3,
-    arquivos: { 0: [] },
+    get atual() { return this.atividades[this.currentIndex]; },
     userWantsExpanded: false
   };
-  // Expõe o estado para _vincularPreviaManual acessar currentIndex e arquivos
   window._formState = state;
+  const rascunho = window.rascunhosAtividade.abrir(window._salaAtual?.id, sessao?.id, itemEdicao);
+  const ouvintes = new AbortController();
+  state.desmontar = () => ouvintes.abort();
+  let restaurando = true;
+  const cargo = formulario.querySelector('#prefixo-professor');
+  let avisoExibido = false;
 
-  // ── Área ──────────────────────────────────────────────
-  window.areaAtividade.instalar(document.querySelector('#formu-all .campo-area'), itemEdicao);
+  function avisarFalhaLocal(parte) {
+    if (avisoExibido || !formulario.isConnected) return;
+    avisoExibido = true;
+    state.avisar('armazenamento indisponível', parte === 'anexos'
+      ? 'os anexos podem ser perdidos ao fechar o aplicativo.'
+      : 'o rascunho pode ser perdido ao fechar o aplicativo.');
+  }
 
-  instalarCampoAutor('professor', itemEdicao);
+  function salvarRascunho() {
+    if (restaurando || !formulario.isConnected || !rascunho || !sessao) return;
+    guardarAtividade();
+    rascunho.salvar(state, !cargo.hidden, avisarFalhaLocal);
+  }
 
-  // ── Seletor de tipo ───────────────────────────────────
-  window.tiposAtividade.instalar(itemEdicao);
+  function avisarMudanca() {
+    salvarRascunho();
+    document.dispatchEvent(new CustomEvent('formstate-changed'));
+  }
+
+  const restaurarArea = window.areaAtividade.instalar(formulario.querySelector('.campo-area'), itemEdicao);
+  const restaurarAutor = instalarCampoAutor('professor', itemEdicao, salvarRascunho);
+  const restaurarTipo = window.tiposAtividade.instalar(itemEdicao);
 
   // ── Campos data ───────────────────────────────────────
   (function inicializarCamposData() {
@@ -4574,7 +4646,35 @@ function _inicializarLogicaFormulario(itemEdicao) {
     anoI.addEventListener('keydown', e => { if (e.key === 'Backspace' && anoI.value.length === 0) { mesI.focus(); atualizarSeps(); } });
   })();
 
-  // ── Bloco descrição ───────────────────────────────────
+  const restaurarData = window.datasAtividade.instalar(itemEdicao);
+  const lista = formulario.querySelector('#lista-campos-formulario');
+  const desc = lista.querySelector('.bloco-descricao');
+  const titulo = desc.querySelector('#entrada-titulo');
+  const detalhes = desc.querySelector('#entrada-detalhes');
+  const btnAdd = lista.querySelector('#botao-adicionar-descricao');
+  const btnAnt = lista.querySelector('#botao-descricao-anterior');
+  const btnSeg = lista.querySelector('#botao-descricao-seguinte');
+  const btnRem = desc.querySelector('#botao-remover-descricao');
+  const botaoPostar = lista.querySelector('#botao-postar');
+
+  function guardarAtividade() {
+    const campos = formulario.elements;
+    state.atual.dados = {
+      'entrada-professor': limparNomeAutor(campos['entrada-professor'].value),
+      prefixo_autor: funcaoDoCampo('professor'),
+      area: window.areaAtividade.nomes[campos.deslizador.valueAsNumber],
+      ...window.areaAtividade.valores(formulario.querySelector('#texto-materia')),
+      prioridade: campos.prioridade.value,
+      tipo: campos.tipo.value,
+      dia: campos.dia.value, mes: campos.mes.value, ano: campos.ano.value,
+      data_fim: campos.data_fim.value,
+      'entrada-titulo': titulo.value,
+      'entrada-detalhes': detalhes.value
+    };
+    state.atual.rolagem = detalhes.scrollTop;
+  }
+
+  // ── Descrição e anexos ────────────────────────────────
   (function inicializarBlocoDescricao() {
     const overlayAnexo = (function() {
       const overlay = document.createElement('div');
@@ -4605,6 +4705,7 @@ function _inicializarLogicaFormulario(itemEdicao) {
       overlay.appendChild(aviso); document.body.appendChild(overlay);
       return overlay;
     })();
+    ouvintes.signal.addEventListener('abort', () => overlayAnexo.remove(), {once:true});
 
     function exibirAvisoAnexo(h2, h3) {
       overlayAnexo.querySelector('h2').textContent = h2;
@@ -4615,19 +4716,6 @@ function _inicializarLogicaFormulario(itemEdicao) {
       overlayAnexo.querySelector('button').focus();
     }
     state.avisar = exibirAvisoAnexo;
-    state.manterPendentes = enviadas => {
-      for (const secao of enviadas) {
-        const idx = Number(secao.dataset.indice);
-        state.descricoes = state.descricoes.filter(id => id !== idx);
-        delete state.arquivos[idx];
-        secao.remove();
-      }
-      state.currentIndex = state.descricoes[0];
-      atualizarRotulos();
-      atualizarQuantidade();
-      atualizarExibicao();
-      document.dispatchEvent(new CustomEvent('formstate-changed'));
-    };
 
     function formatarPreviewDescricao(texto) {
       if (!texto || typeof texto !== 'string') return '';
@@ -4639,19 +4727,21 @@ function _inicializarLogicaFormulario(itemEdicao) {
       return s;
     }
 
-    function atualizarEstadoBotaoAnexo(descEl, idx) {
-      const t = descEl.querySelector('#entrada-titulo');
-      const d = descEl.querySelector('#entrada-detalhes');
-      const b = descEl.querySelector('#botao-anexar-arquivo');
-      const temArq = (state.arquivos[idx] || []).length > 0;
-      const temTxt = (t && t.value.trim().length > 0) || (d && _contarCaracteresUteis(d.value,true) > 0);
-      if (b) { b.classList.toggle('tem-descricao', temTxt || temArq); b.classList.toggle('tem-arquivos', temArq); }
+    const btnAnexo = desc.querySelector('#botao-anexar-arquivo');
+    const marcador = desc.querySelector('#marcador-tem-anexo');
+    const painelArquivos = desc.querySelector('#painel-arquivos-anexados');
+    function atualizarEstadoBotaoAnexo() {
+      const temArq = state.atual.arquivos.length > 0;
+      const temTxt = titulo.value.trim().length > 0 || _contarCaracteresUteis(detalhes.value, true) > 0;
+      btnAnexo.classList.toggle('tem-descricao', temTxt || temArq);
+      btnAnexo.classList.toggle('tem-arquivos', temArq);
+      marcador.value = temArq ? '1' : '0';
     }
 
-    function renderizarArquivos(idx, container) {
-      if (!container) return;
-      container.innerHTML = '';
-      state.arquivos[idx].forEach((arquivo, i) => {
+    function renderizarArquivos() {
+      painelArquivos.replaceChildren();
+      const {arquivos} = state.atual;
+      arquivos.forEach((arquivo, i) => {
         const preview = document.createElement('div');
         preview.className = 'arquivo-preview';
         const ext = arquivo.name.split('.').pop().toUpperCase().substring(0,4);
@@ -4661,9 +4751,11 @@ function _inicializarLogicaFormulario(itemEdicao) {
               <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
             </svg>
           </div>
-          <div class="arquivo-icone"${arquivo._existente ? ' style="cursor:pointer" title="Visualizar"' : ''}>${ext}</div>
-          <div class="arquivo-nome" title="${arquivo.name}">${arquivo.name}</div>
+          <div class="arquivo-icone"${arquivo._existente ? ' style="cursor:pointer" data-dica="visualizar"' : ''}></div>
+          <div class="arquivo-nome" data-dica-corte></div>
         `;
+        preview.querySelector('.arquivo-icone').textContent = ext;
+        preview.querySelector('.arquivo-nome').textContent = arquivo.name;
         if (arquivo._existente) {
           const abrir = preview.querySelector('.arquivo-icone');
           habilitarBotao(abrir, 'Visualizar ' + arquivo.name);
@@ -4677,19 +4769,14 @@ function _inicializarLogicaFormulario(itemEdicao) {
         habilitarBotao(remover, 'Remover ' + arquivo.name);
         remover.onclick = e => {
           e.stopPropagation();
-          state.arquivos[idx].splice(i, 1);
-          const descEl = document.querySelector(`.bloco-descricao[data-indice="${idx}"]`);
-          const hid = descEl?.querySelector('#marcador-tem-anexo');
-          if (hid) hid.value = state.arquivos[idx].length > 0 ? '1' : '0';
-          if (descEl) atualizarEstadoBotaoAnexo(descEl, idx);
+          arquivos.splice(i, 1);
           atualizarExibicao();
-          document.dispatchEvent(new CustomEvent('formstate-changed'));
+          avisarMudanca();
         };
-        container.appendChild(preview);
+        painelArquivos.appendChild(preview);
       });
     }
 
-    const lista = document.getElementById('lista-campos-formulario');
     const campos = lista.querySelectorAll(':scope > li:not(.bloco-descricao, #secao-envio)');
 
     // Ao redimensionar, mantenha o fim do texto à vista se a leitura já estava lá.
@@ -4702,543 +4789,667 @@ function _inicializarLogicaFormulario(itemEdicao) {
       }
     });
 
-    function atualizarExibicao() {
-      const expandida = state.userWantsExpanded;
-      lista.classList.toggle('descricao-expandida', expandida);
-      campos.forEach(campo => { campo.inert = expandida; });
-      lista.querySelectorAll('.bloco-descricao').forEach(desc => {
-        const idx = Number(desc.dataset.indice);
-        const ativa = idx === state.currentIndex;
-        const aberta = ativa && expandida;
-        const mostrarArquivos = aberta && state.arquivos[idx]?.length > 0;
-        const areaArq = desc.querySelector('#painel-arquivos-anexados');
-        const btnExp = desc.querySelector('#botao-expandir');
-        const caixa = desc.querySelector('#container-detalhes');
-        if (ativa && (btnExp.classList.contains('ativo') !== aberta ||
-                      caixa.classList.contains('tem-arquivos') !== mostrarArquivos)) {
-          const campo = desc.querySelector('#entrada-detalhes');
-          const falta = campo.scrollHeight - campo.clientHeight - campo.scrollTop;
-          const ultimo = document.activeElement === campo && campo.selectionEnd === campo.value.length;
-          if ((campo.scrollTop > 0 || ultimo) && falta <= parseFloat(getComputedStyle(campo).paddingBottom) + 2) {
-            seguirFim.add(campo);
-          } else seguirFim.delete(campo);
-        }
-        btnExp.setAttribute('aria-expanded', String(aberta));
-        btnExp.setAttribute('aria-label', aberta ? 'Recolher detalhes' : 'Expandir detalhes');
-        btnExp.classList.toggle('ativo', aberta);
-        desc.style.display = ativa ? '' : 'none';
-        caixa.classList.toggle('tem-arquivos', mostrarArquivos);
-        if (!ativa) return;
-        atualizarEstadoBotaoAnexo(desc, idx);
-        areaArq.inert = !mostrarArquivos;
-        if (areaArq.childElementCount !== state.arquivos[idx].length) renderizarArquivos(idx, areaArq);
-      });
-      atualizarBotoes();
-    }
+    const btnExp = desc.querySelector('#botao-expandir');
+    const caixa = desc.querySelector('#container-detalhes');
+    const prevDet = desc.querySelector('.preview-detalhes');
+    const inputArq = desc.querySelector('input[type="file"]');
+    habilitarBotao(btnAnexo, 'Anexar arquivos');
 
+    function atualizarExibicao(troca = false) {
+      const aberta = state.userWantsExpanded;
+      const mostrarArquivos = aberta && state.atual.arquivos.length > 0;
+      if (troca) seguirFim.delete(detalhes);
+      else if (btnExp.classList.contains('ativo') !== aberta ||
+               caixa.classList.contains('tem-arquivos') !== mostrarArquivos) {
+        const falta = detalhes.scrollHeight - detalhes.clientHeight - detalhes.scrollTop;
+        const ultimo = document.activeElement === detalhes && detalhes.selectionEnd === detalhes.value.length;
+        if ((detalhes.scrollTop > 0 || ultimo) && falta <= parseFloat(getComputedStyle(detalhes).paddingBottom) + 2) {
+          seguirFim.add(detalhes);
+        } else seguirFim.delete(detalhes);
+      }
+      lista.classList.toggle('descricao-expandida', aberta);
+      campos.forEach(campo => { campo.inert = aberta; });
+      btnExp.setAttribute('aria-expanded', String(aberta));
+      btnExp.setAttribute('aria-label', aberta ? 'Recolher detalhes' : 'Expandir detalhes');
+      btnExp.dataset.dica = aberta ? 'recolher' : 'expandir';
+      btnExp.classList.toggle('ativo', aberta);
+      caixa.classList.toggle('tem-arquivos', mostrarArquivos);
+      atualizarEstadoBotaoAnexo();
+      painelArquivos.inert = !mostrarArquivos;
+      if (troca || painelArquivos.childElementCount !== state.atual.arquivos.length) renderizarArquivos();
+    }
     state.atualizarExibicao = atualizarExibicao;
 
-    function atualizarBotoes() {
-      const idxs = state.descricoes.slice().sort((a,b) => a-b);
-      const pos = idxs.indexOf(state.currentIndex);
-      const bd = document.getElementById('botao-descricao-anterior');
-      const be = document.getElementById('botao-descricao-seguinte');
-      const ba = document.getElementById('botao-adicionar-descricao');
-      if (bd) { bd.disabled = pos === 0; bd.style.opacity = pos === 0 ? '0.3' : '1'; }
-      if (be) { be.disabled = pos === idxs.length-1; be.style.opacity = pos === idxs.length-1 ? '0.3' : '1'; }
-      if (ba) { ba.disabled = state.descricoes.length >= state.maxDescricoes; ba.style.opacity = state.descricoes.length >= state.maxDescricoes ? '0.3' : '1'; }
+    function atualizarEspelho() {
+      if (Recorrencia.frequencia(detalhes.value) || /!(?:halloween|minecraft|chocolate)\b/i.test(detalhes.value)) detalhes.spellcheck = false;
+      else detalhes.removeAttribute('spellcheck');
+      prevDet.innerHTML = formatarPreviewDescricao(detalhes.value);
+      prevDet.scrollTop = detalhes.scrollTop;
+      prevDet.scrollLeft = detalhes.scrollLeft;
     }
-
-    function atualizarRotulos() {
-      const total = state.descricoes.length;
-      lista.querySelectorAll('.bloco-descricao').forEach(desc => {
-        const pos = state.descricoes.indexOf(Number(desc.dataset.indice));
-        if (pos < 0) return;
-        const rotulo = desc.querySelector('.nome-campo');
-        rotulo.textContent = total === 1 ? 'Descrição:' : `Descrição ${pos + 1}:`;
-      });
-    }
-
-    function atualizarQuantidade() {
-      lista.classList.toggle('mais-descricao', state.descricoes.length > 1);
-    }
-
-    function vincularEventos(descEl, idx) {
-      const btnExp = descEl.querySelector('#botao-expandir');
-      const inputArq = descEl.querySelector('input[type="file"]');
-      const labelAnexo = descEl.querySelector('#botao-anexar-arquivo');
-      const btnRem = descEl.querySelector('#botao-remover-descricao');
-      const inpTit = descEl.querySelector('#entrada-titulo');
-      const inpDet = descEl.querySelector('#entrada-detalhes');
-      const prevDet = descEl.querySelector('.preview-detalhes');
-
-      const novoId = `arquivo-${idx}`;
-      if (inputArq) inputArq.id = novoId;
-      if (labelAnexo) {
-        labelAnexo.setAttribute('for', novoId);
-        habilitarBotao(labelAnexo, 'Anexar arquivos');
-      }
-
-      function atualizarEspelho() {
-        if (!inpDet || !prevDet) return;
-        // Só suspende o corretor enquanto a descrição contém um comando.
-        if (Recorrencia.frequencia(inpDet.value) || /!(?:halloween|minecraft|chocolate)\b/i.test(inpDet.value)) inpDet.spellcheck = false;
-        else inpDet.removeAttribute('spellcheck');
-        prevDet.innerHTML = formatarPreviewDescricao(inpDet.value);
-        prevDet.scrollTop = inpDet.scrollTop;
-        prevDet.scrollLeft = inpDet.scrollLeft;
-      }
-
-      if (inpTit) {
-        acompanharLigaduras(inpTit);
-        inpTit.addEventListener('input', () => atualizarEstadoBotaoAnexo(descEl, idx));
-      }
-      if (inpDet) {
-        acompanharLigaduras(inpDet);
-        rolagemDetalhes.observe(inpDet);
-        inpDet.addEventListener('input', () => { atualizarEstadoBotaoAnexo(descEl, idx); atualizarEspelho(); });
-        inpDet.addEventListener('scroll', () => { if (prevDet) { prevDet.scrollTop = inpDet.scrollTop; prevDet.scrollLeft = inpDet.scrollLeft; } });
-        atualizarEspelho();
-      }
-
-      // Um toque no controle não tira o foco do campo nem fecha o teclado.
-      btnExp.addEventListener('pointerdown', e => {
-        if (document.activeElement === inpDet || document.activeElement === inpTit) e.preventDefault();
-      });
-      btnExp.addEventListener('click', () => {
-        state.userWantsExpanded = !state.userWantsExpanded;
-        atualizarExibicao();
-      });
-
-      inputArq.addEventListener('change', function(e) {
-        const novos = Array.from(e.target.files);
-        const hid = descEl.querySelector('#marcador-tem-anexo');
-        if (!state.arquivos[idx]) state.arquivos[idx] = [];
-        const totalAtual = Object.values(state.arquivos).reduce((s,l) => s + (l||[]).length, 0);
-        if (totalAtual + novos.length > 10) exibirAvisoAnexo('muitos dados','envie até 10 arquivos por vez');
-        else if (novos.some(a => a.size > 50*1024*1024)) exibirAvisoAnexo('arquivo grande','compacte ou reduza o arquivo enviado');
-        else if (novos.some(a => Object.values(state.arquivos).some(l => (l||[]).some(f => f.name===a.name && f.size===a.size)))) exibirAvisoAnexo('mesmo arquivo?','tente colocar algo diferente');
-        else novos.forEach(a => state.arquivos[idx].push(a));
-        if (hid) hid.value = state.arquivos[idx].length > 0 ? '1' : '0';
-        atualizarEstadoBotaoAnexo(descEl, idx);
-        atualizarExibicao();
-        document.dispatchEvent(new CustomEvent('formstate-changed'));
-        this.value = '';
-      });
-
-      if (btnRem) btnRem.onclick = e => { e.preventDefault(); removerDescricao(idx, descEl); };
-      atualizarEstadoBotaoAnexo(descEl, idx);
-    }
-
-    function removerDescricao(idx, el) {
-      if (state.descricoes.length <= 1) return;
-      state.descricoes = state.descricoes.filter(id => id !== idx);
-      rolagemDetalhes.unobserve(el.querySelector('#entrada-detalhes'));
-      delete state.arquivos[idx];
-      if (state.currentIndex === idx) {
-        const rest = state.descricoes.slice().sort((a,b) => a-b);
-        state.currentIndex = rest[rest.length-1] || 0;
-      }
-      el.style.opacity = '0'; el.style.pointerEvents = 'none';
-      setTimeout(() => {
-        el.remove(); atualizarRotulos(); atualizarQuantidade(); atualizarExibicao();
-        document.dispatchEvent(new CustomEvent('formstate-changed'));
-      }, 300);
-    }
-
-    function adicionarDescricao() {
-      if (state.descricoes.length >= state.maxDescricoes) return;
-      const novoIdx = proximoIndice++;
-      const nova = modeloDescricao.cloneNode(true);
-      nova.dataset.indice = novoIdx;
-      state.descricoes.push(novoIdx);
-      state.arquivos[novoIdx] = [];
-      lista.insertBefore(nova, document.getElementById('secao-envio'));
-      atualizarQuantidade(); vincularEventos(nova, novoIdx); atualizarRotulos();
-      state.currentIndex = novoIdx;
-      atualizarExibicao();
-
-      // A lixeira entra apenas na passagem de uma para duas descrições.
-      if (state.descricoes.length === 2 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        nova.querySelector('#botao-remover-descricao').animate(
-          [{ transform: 'scale(0)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }],
-          { duration: 500, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' }
-        );
-      }
-      document.dispatchEvent(new CustomEvent('formstate-changed'));
-    }
-
-    const primeiraDesc = lista.querySelector('.bloco-descricao');
-    if (!primeiraDesc) return;
-    // Guarde o bloco vazio antes da edição e das animações de remoção.
-    const modeloDescricao = primeiraDesc.cloneNode(true);
-    let proximoIndice = 1;
-    primeiraDesc.dataset.indice = 0;
-
-    const btnAdd = document.getElementById('botao-adicionar-descricao');
-    const btnAnt = document.getElementById('botao-descricao-anterior');
-    const btnSeg = document.getElementById('botao-descricao-seguinte');
-
-    if (btnAdd) btnAdd.addEventListener('click', adicionarDescricao);
-    if (btnAnt) btnAnt.addEventListener('click', e => {
-      e.preventDefault();
-      const idxs = state.descricoes.slice().sort((a,b) => a-b);
-      const pos = idxs.indexOf(state.currentIndex);
-      if (pos > 0) state.currentIndex = idxs[pos-1];
-      atualizarExibicao();
-      document.dispatchEvent(new CustomEvent('formstate-changed'));
+    acompanharLigaduras(titulo);
+    acompanharLigaduras(detalhes);
+    rolagemDetalhes.observe(detalhes);
+    titulo.addEventListener('input', atualizarEstadoBotaoAnexo);
+    detalhes.addEventListener('input', () => { atualizarEstadoBotaoAnexo(); atualizarEspelho(); });
+    detalhes.addEventListener('scroll', () => {
+      prevDet.scrollTop = detalhes.scrollTop;
+      prevDet.scrollLeft = detalhes.scrollLeft;
     });
-    if (btnSeg) btnSeg.addEventListener('click', e => {
-      e.preventDefault();
-      const idxs = state.descricoes.slice().sort((a,b) => a-b);
-      const pos = idxs.indexOf(state.currentIndex);
-      if (pos < idxs.length-1) state.currentIndex = idxs[pos+1];
+    atualizarEspelho();
+
+    btnExp.addEventListener('pointerdown', e => {
+      if (document.activeElement === detalhes || document.activeElement === titulo) e.preventDefault();
+    });
+    btnExp.addEventListener('click', () => {
+      state.userWantsExpanded = !state.userWantsExpanded;
       atualizarExibicao();
-      document.dispatchEvent(new CustomEvent('formstate-changed'));
+      salvarRascunho();
     });
 
-    vincularEventos(primeiraDesc, 0);
-    atualizarExibicao(); atualizarRotulos(); atualizarQuantidade();
+    inputArq.addEventListener('change', () => {
+      const novos = Array.from(inputArq.files);
+      const {arquivos} = state.atual;
+      if (arquivos.length + novos.length > 10) exibirAvisoAnexo('muitos dados','envie até 10 arquivos por atividade');
+      else if (novos.some(a => a.size > 50*1024*1024)) exibirAvisoAnexo('arquivo grande','compacte ou reduza o arquivo enviado');
+      else if (novos.some(a => arquivos.some(f => f.name===a.name && f.size===a.size))) exibirAvisoAnexo('mesmo arquivo?','tente colocar algo diferente');
+      else arquivos.push(...novos);
+      inputArq.value = '';
+      atualizarExibicao();
+      avisarMudanca();
+    });
+    atualizarExibicao();
   })();
+
+  function atualizarNavegacao(sentido) {
+    const total = state.atividades.length;
+    const pos = state.currentIndex;
+    lista.classList.toggle('mais-descricao', total > 1);
+    btnAnt.disabled = pos === 0;
+    btnSeg.disabled = pos === total - 1;
+    btnAdd.disabled = total >= limiteAtividades;
+    btnRem.disabled = total === 1;
+    const edicao = state.atividades[0].edicao;
+    atualizarBotaoFormulario(edicao);
+    botaoPostar.textContent = edicao ? 'Salvar' : 'Postar';
+    if (edicao) {
+      formulario.dataset.modoEdicao = '1';
+      formulario.dataset.itemIdEdicao = String(edicao.id);
+    } else {
+      delete formulario.dataset.modoEdicao;
+      delete formulario.dataset.itemIdEdicao;
+    }
+    const subtitulo = subtituloAtividade(total, pos, edicao);
+    if (subtitulo === formulario.dataset.subtitulo) return;
+    formulario.dataset.subtitulo = subtitulo;
+    const abaAtual = 'botao-navbar-adicionar';
+    if (ultimoIdNomeAba === abaAtual && abaNome.id === 'aba-adicionar' && abaNome.textContent !== subtitulo) {
+      atualizarNomeAba(abaAtual, sentido);
+    }
+  }
+
+  function mostrarAtividade(indice, editarCargo = false) {
+    const anterior = restaurando;
+    restaurando = true;
+    const sentido = indice > state.currentIndex ? 1 : -1;
+    state.currentIndex = indice;
+    const {dados, rolagem} = state.atual;
+    restaurarAutor(dados['entrada-professor'], dados.prefixo_autor, editarCargo);
+    restaurarArea(dados);
+    formulario.elements.prioridade.value = dados.prioridade;
+    restaurarTipo(dados.tipo);
+    restaurarData(dados);
+    titulo.value = dados['entrada-titulo'];
+    detalhes.value = dados['entrada-detalhes'];
+    titulo.dispatchEvent(new Event('input', {bubbles:true}));
+    detalhes.dispatchEvent(new Event('input', {bubbles:true}));
+    atualizarNavegacao(sentido);
+    state.atualizarExibicao(true);
+    detalhes.scrollTop = rolagem || 0;
+    titulo.scrollLeft = 0;
+    mostrarErros();
+    restaurando = anterior;
+    avisarMudanca();
+  }
+
+  function navegar(passo) {
+    const destino = state.currentIndex + passo;
+    if (!state.atividades[destino]) return;
+    guardarAtividade();
+    mostrarAtividade(destino);
+  }
+
+  btnAnt.addEventListener('click', () => navegar(-1));
+  btnSeg.addEventListener('click', () => navegar(1));
+  btnAdd.addEventListener('click', () => {
+    if (state.atividades.length >= limiteAtividades) return;
+    guardarAtividade();
+    // Os arquivos são imutáveis. Cada cópia recebe sua própria lista e nunca o id da original.
+    const {dados, arquivos, rolagem} = state.atual;
+    state.atividades.push({ dados: {...dados}, arquivos: [...arquivos], rolagem, erros: [] });
+    mostrarAtividade(state.atividades.length - 1);
+    if (state.atividades.length === 2 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      btnRem.animate(
+        [{ transform: 'scale(0)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }],
+        { duration: 500, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' }
+      );
+    }
+  });
+  btnRem.addEventListener('click', () => {
+    if (state.atividades.length <= 1) return;
+    state.atividades.splice(state.currentIndex, 1);
+    mostrarAtividade(Math.min(state.currentIndex, state.atividades.length - 1));
+  });
 
   // ── Envio ─────────────────────────────────────────────
-  (function inicializarEnvio() {
-    const formulario = document.getElementById('formu');
-    if (!formulario) return;
+  let envioEmAndamento = false;
+  let overlayEnvio = null;
 
-    const botaoPostar = document.getElementById('botao-postar');
-    let envioEmAndamento = false;
-    let overlayEnvio = null;
+  const mostrarCarregamentoEnvio = () => {
+    if (envioEmAndamento) return false;
 
-    const mostrarCarregamentoEnvio = () => {
-      if (envioEmAndamento) return false;
+    envioEmAndamento = true;
+    formulario.inert = true;
+    botaoPostar.disabled = true;
 
-      envioEmAndamento = true;
-      if (botaoPostar) botaoPostar.disabled = true;
+    overlayEnvio = document.createElement('div');
+    overlayEnvio.id = 'overlay-envio-atividade';
+    overlayEnvio.className = 'modal-overlay aberto';
+    overlayEnvio.innerHTML = _criarIconeCarregandoHTML();
+    document.body.appendChild(overlayEnvio);
 
-      overlayEnvio = document.createElement('div');
-      overlayEnvio.id = 'overlay-envio-atividade';
-      overlayEnvio.className = 'modal-overlay aberto';
-      overlayEnvio.innerHTML = _criarIconeCarregandoHTML();
-      document.body.appendChild(overlayEnvio);
+    return true;
+  };
 
-      return true;
-    };
+  const esconderCarregamentoEnvio = () => {
+    envioEmAndamento = false;
+    formulario.inert = false;
+    botaoPostar.disabled = false;
+    if (overlayEnvio) overlayEnvio.remove();
+    overlayEnvio = null;
+  };
 
-    const esconderCarregamentoEnvio = () => {
-      envioEmAndamento = false;
-      if (botaoPostar) botaoPostar.disabled = false;
-      if (overlayEnvio) overlayEnvio.remove();
-      overlayEnvio = null;
-    };
-
-    let edicaoConfirmada = null;
-    function informarFalha(titulo, mensagem) {
-      esconderCarregamentoEnvio();
-      if (formulario.isConnected) state.avisar(titulo, mensagem);
-    }
-    function concluirEnvio(dia, mes, ano) {
-      esconderCarregamentoEnvio();
-      if (!formulario.isConnected) return;
-      mesAtual = mes;
-      anoAtual = ano;
-      diaAposEnvio = formulario.elements.data_fim.value ? null : { dia, mes, data: formatarDataParaComparacao(dia, mes, ano), prioridade: formulario.elements.prioridade.value };
-      document.getElementById('btn-calendario').click();
-    }
-
-    let sincronizacaoErroPendente = null;
-
-    const sincronizarAnimacoesErro = () => {
-      if (sincronizacaoErroPendente !== null) {
-        cancelAnimationFrame(sincronizacaoErroPendente);
-      }
-
-      sincronizacaoErroPendente = requestAnimationFrame(() => {
-        sincronizacaoErroPendente = null;
-
-        const valorDuracao = getComputedStyle(document.documentElement)
-          .getPropertyValue('--dur')
-          .trim();
-        const numeroDuracao = parseFloat(valorDuracao);
-        const duracao = Number.isFinite(numeroDuracao) && numeroDuracao > 0
-          ? (valorDuracao.endsWith('s') && !valorDuracao.endsWith('ms')
-              ? numeroDuracao * 1000
-              : numeroDuracao)
-          : 1500;
-
-        const tempoTimeline = document.timeline?.currentTime;
-        const agora = Number.isFinite(tempoTimeline)
-          ? tempoTimeline
-          : performance.now();
-        const faseGlobal = ((agora % duracao) + duracao) % duracao;
-
-        document.querySelectorAll(
-          '#formu li.erro-envio, ' +
-          '#botao-descricao-anterior.erro-guia, ' +
-          '#botao-descricao-seguinte.erro-guia'
-        ).forEach(elemento => {
-          elemento.getAnimations().forEach(animacao => {
-            if (
-              typeof animacao.animationName === 'string' &&
-              animacao.animationName.startsWith('vibracao-decrescente')
-            ) {
-              animacao.currentTime = faseGlobal;
-              animacao.play();
-            }
-          });
-        });
-      });
-    };
-
-    const atualizarGuia = () => {
-      const bd = document.getElementById('botao-descricao-anterior');
-      const be = document.getElementById('botao-descricao-seguinte');
-      if (!bd || !be) return;
-      bd.classList.remove('erro-guia'); be.classList.remove('erro-guia');
-      document.querySelectorAll('.bloco-descricao').forEach(d => {
-        if (d.classList.contains('erro-envio')) {
-          const i = parseInt(d.dataset.indice);
-          if (i < state.currentIndex) bd.classList.add('erro-guia');
-          else if (i > state.currentIndex) be.classList.add('erro-guia');
-        }
-      });
-      sincronizarAnimacoesErro();
-    };
-
-    const btnAdicionarDesc = document.getElementById('botao-adicionar-descricao');
-    if (btnAdicionarDesc) btnAdicionarDesc.addEventListener('click', () => {
-      setTimeout(() => {
-        const descs = document.querySelectorAll('.bloco-descricao');
-        const ultima = descs[descs.length-1];
-        if (ultima) { ultima.classList.remove('erro-envio'); ultima.querySelectorAll('.erro-envio').forEach(e => e.classList.remove('erro-envio')); }
-        atualizarGuia();
-      }, 50);
-    });
-
-    ['botao-descricao-anterior','botao-descricao-seguinte'].forEach(id => {
-      const b = document.getElementById(id);
-      if (b) b.addEventListener('click', () => setTimeout(atualizarGuia, 10));
-    });
-
-    formulario.addEventListener('submit', async function(e) {
-      e.preventDefault();
-      if (envioEmAndamento) return;
-
-      let ok = true;
-      const profLi = document.querySelector('.campo-prof');
-      const profVal = document.getElementById('entrada-professor');
-      const professor = limparNomeAutor(profVal.value);
-      if (!professor) { profLi.classList.add('erro-envio'); ok = false; }
-      const tipoLi = document.querySelector('.campo-tipo');
-      if (!window.tiposAtividade.valido(formulario.elements.tipo.value)) { tipoLi.classList.add('erro-envio'); ok = false; }
-      const dataLi = document.querySelector('.campo-data');
-      const d = parseInt(document.getElementById('dia').value);
-      const m = parseInt(document.getElementById('mes').value);
-      const a = parseInt(document.getElementById('ano').value);
-      if (!window.datasAtividade.validar(formulario)) {
-        dataLi.classList.add('erro-envio');
-        if (Number.isFinite(a) && !window.datasAtividade.anoPermitido(a)) {
-          state.avisar('ano inválido', window.datasAtividade.avisoAno);
-        }
-        ok = false;
-      }
-      // Se o erro estiver nos campos cobertos, mostre-os para correção.
-      if (!ok && state.userWantsExpanded) {
-        state.userWantsExpanded = false;
-        state.atualizarExibicao();
-      }
-      document.querySelectorAll('.bloco-descricao').forEach(secao => {
-        const t = secao.querySelector('#entrada-titulo');
-        const det = secao.querySelector('#entrada-detalhes');
-        let secErr = false;
-        if (_contarCaracteresUteis(t.value) < 5) { t.classList.add('erro-envio'); secErr = true; }
-        if (_contarCaracteresUteis(det.value,true) < 10) { det.classList.add('erro-envio'); secErr = true; }
-        secao.classList.toggle('erro-envio', secErr);
-        if (secErr) ok = false;
-      });
-      atualizarGuia();
-      if (!ok) return;
-      if (!mostrarCarregamentoEnvio()) return;
-
-      const fixos = {
-        area: window.areaAtividade.nomes[formulario.elements.deslizador.valueAsNumber],
-        ...window.areaAtividade.valores(document.getElementById('texto-materia')),
-        'entrada-professor': professor,
-        prefixo_autor: funcaoDoCampo('professor'),
-        tipo: formulario.elements.tipo.value,
-        dia: document.getElementById('dia')?.value ?? '',
-        mes: document.getElementById('mes')?.value ?? '',
-        ano: document.getElementById('ano')?.value ?? '',
-        data_fim: formulario.elements.data_fim.value,
-        prioridade: formulario.elements.prioridade.value,
-      };
-
-      // ── Modo edição: UPDATE via servidor ──
-      const modoEdicao = formulario.dataset.modoEdicao === '1';
-      if (modoEdicao) {
-        const itemIdEd = formulario.dataset.itemIdEdicao;
-        const primeiraSecao = document.querySelectorAll('.bloco-descricao')[0];
-
-        if (!primeiraSecao) {
-          esconderCarregamentoEnvio();
-          return;
-        }
-
-        const dadosAtualizados = {
-          area:             fixos.area,
-          nome_area:        fixos.nome_area || null,
-          cor_area:         fixos.cor_area || null,
-          professor:        fixos['entrada-professor'],
-          prefixo_autor:    fixos.prefixo_autor,
-          tipo:             fixos.tipo,
-          prioridade:       fixos.prioridade,
-          data:             (() => {
-            const [d2,m2,a2] = [fixos['dia'], fixos['mes'], fixos['ano']];
-            return `${a2}-${String(m2).padStart(2,'0')}-${String(d2).padStart(2,'0')}`;
-          })(),
-          data_fim:         fixos.data_fim || null,
-          descricao_titulo: primeiraSecao.querySelector('#entrada-titulo')?.value ?? '',
-          descricao_detalhes: primeiraSecao.querySelector('#entrada-detalhes')?.value ?? '',
-        };
-
-        const todosArqs = state.arquivos[0] || [];
-        const pathsExistentes = todosArqs.filter(a => a._existente).map(a => a._path);
-        const arquivosNovos   = todosArqs.filter(a => !a._existente);
-        const fdAnexos = new FormData();
-
-        fdAnexos.append('_anexos_existentes', JSON.stringify(pathsExistentes));
-        arquivosNovos.forEach(f => fdAnexos.append('arquivo', f, f.name));
-
-        const corpo = JSON.stringify(dadosAtualizados);
-        const anexosAlterados = arquivosNovos.length > 0 ||
-          JSON.stringify(pathsExistentes) !== JSON.stringify(itemEdicao.arquivos || []);
-        try {
-          // Confirma os dados antes dos arquivos. Uma nova tentativa retoma a etapa pendente.
-          if (edicaoConfirmada !== corpo) {
-            const resposta = await fetch('/api/atividades/' + itemIdEd, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: corpo
-            });
-            if (!resposta.ok || (await resposta.json()).error) throw new Error('Falha na edição');
-            edicaoConfirmada = corpo;
-          }
-          if (anexosAlterados) {
-            const resposta = await fetch('/api/atividades/' + itemIdEd + '/anexos', {
-              method: 'POST', body: fdAnexos
-            });
-            if (!resposta.ok || (await resposta.json()).error) throw new Error('Falha nos anexos');
-          }
-        } catch (erro) {
-          console.error('Erro ao salvar atividade', erro);
-          if (edicaoConfirmada === corpo) {
-            informarFalha('anexos pendentes', 'Dados salvos. Tente enviar os anexos novamente.');
-          } else {
-            informarFalha('erro ao salvar', 'A edição foi mantida. Tente novamente.');
-          }
-          return;
-        }
-        concluirEnvio(d, m - 1, a);
-        return;
-      }
-
-      // ── Modo criação: POST normal ao servidor ──
-      const secoes = Array.from(formulario.querySelectorAll('.bloco-descricao'))
-        .filter(el => state.descricoes.includes(Number(el.dataset.indice)));
-      const envios = secoes.map(secao => {
-        const idx = parseInt(secao.dataset.indice);
-        const fd = new FormData();
-        Object.entries(fixos).forEach(([k,v]) => fd.append(k, v));
-        fd.append('entrada-titulo', secao.querySelector('#entrada-titulo')?.value ?? '');
-        fd.append('entrada-detalhes', secao.querySelector('#entrada-detalhes')?.value ?? '');
-        fd.append('marcador-tem-anexo', (state.arquivos[idx]||[]).length > 0 ? '1' : '0');
-        (state.arquivos[idx]||[]).forEach(f => fd.append('arquivo', f, f.name));
-        // Inclui sala_id se o usuário estiver em uma sala
-        const salaId = window._salaAtual ? window._salaAtual.id : null;
-        if (salaId) fd.append('sala_id', String(salaId));
-        return fetch('/', { method: 'POST', body: fd }).then(async resposta => {
-          if (!resposta.ok) {
-            const mensagem = await resposta.text();
-            throw new Error(mensagem || 'Erro ao postar atividade.');
-          }
-
-          return resposta;
-        });
-      });
-
-      const resultados = await Promise.allSettled(envios);
-      const enviadas = secoes.filter((_, i) => resultados[i].status === 'fulfilled');
-      if (enviadas.length === secoes.length) {
-        concluirEnvio(d, m - 1, a);
-        return;
-      }
-      if (!enviadas.length) {
-        informarFalha('erro ao postar', 'Envio não confirmado. O formulário foi mantido.');
-        return;
-      }
-      const confirmadas = resultados.flatMap((r, i) => r.status === 'fulfilled' ? [i + 1] : []);
-      const pendentes = resultados.flatMap((r, i) => r.status === 'rejected' ? [i + 1] : []);
-      if (formulario.isConnected) state.manterPendentes(enviadas);
-      const sucesso = confirmadas.length === 1 ? 'Descrição ' + confirmadas[0] + ' enviada.' :
-        'Descrições ' + confirmadas.join(' e ') + ' enviadas.';
-      const falta = pendentes.length === 1 ? 'Falta enviar a ' : 'Faltam enviar a ';
-      informarFalha('envio parcial', sucesso + ' ' + falta + pendentes.join(' e a ') + '. Tente novamente.');
-    });
-
-    const limparErro = e => {
-      const li = e.target.closest('li');
-      if (li) { li.classList.remove('erro-envio'); li.querySelectorAll('.erro-envio').forEach(f => f.classList.remove('erro-envio')); atualizarGuia(); }
-    };
-    formulario.addEventListener('focusin', limparErro);
-    formulario.addEventListener('mousedown', limparErro);
-  })();
-
-  // ── Pré-preenchimento para modo edição ───────────────
-  if (itemEdicao) {
-    // Marca como edição imediatamente — antes de qualquer rAF
-    const formuImediato = document.getElementById('formu');
-    if (formuImediato) {
-      formuImediato.dataset.modoEdicao   = '1';
-      formuImediato.dataset.itemIdEdicao = String(itemEdicao.id);
-      const btnPostarImediato = document.getElementById('botao-postar');
-      if (btnPostarImediato) btnPostarImediato.textContent = 'Salvar';
-    }
-
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        document.getElementById(itemEdicao.prioridade === 'alta' ? 'prioridade-alta' : 'prioridade-baixa').checked = true;
-
-        // Título e detalhes (primeira descrição, índice 0)
-        const primeiraDesc = document.querySelector('.bloco-descricao');
-        if (primeiraDesc) {
-          const inpTit = primeiraDesc.querySelector('#entrada-titulo');
-          const inpDet = primeiraDesc.querySelector('#entrada-detalhes');
-          const prevDet = primeiraDesc.querySelector('.preview-detalhes');
-          if (inpTit) {
-            inpTit.value = itemEdicao.descricao_titulo || '';
-            inpTit.dispatchEvent(new Event('input'));
-          }
-          if (inpDet) {
-            inpDet.value = itemEdicao.descricao_detalhes || '';
-            inpDet.dispatchEvent(new Event('input'));
-          }
-
-          // Anexos já salvos: injeta no state como objetos _existente
-          const anexosExistentes = Array.isArray(itemEdicao.arquivos) ? itemEdicao.arquivos : [];
-          if (anexosExistentes.length > 0) {
-            state.arquivos[0] = anexosExistentes.map(p => ({
-              _existente: true, _path: p, name: p.split('/').pop(), size: 1,
-            }));
-            const hid = primeiraDesc.querySelector('#marcador-tem-anexo');
-            if (hid) hid.value = '1';
-            state.userWantsExpanded = true;
-            state.atualizarExibicao();
-          }
-        }
-
-      });
-    });
+  let edicaoConfirmada = null;
+  function informarFalha(titulo, mensagem) {
+    esconderCarregamentoEnvio();
+    if (formulario.isConnected) state.avisar(titulo, mensagem);
   }
+  function concluirEnvio(dia, mes, ano) {
+    esconderCarregamentoEnvio();
+    if (!formulario.isConnected) return;
+    mesAtual = mes;
+    anoAtual = ano;
+    diaAposEnvio = formulario.elements.data_fim.value ? null : { dia, mes, data: formatarDataParaComparacao(dia, mes, ano), prioridade: formulario.elements.prioridade.value };
+    document.getElementById('btn-calendario').click();
+  }
+
+  let sincronizacaoErroPendente = null;
+
+  const sincronizarAnimacoesErro = () => {
+    if (sincronizacaoErroPendente !== null) {
+      cancelAnimationFrame(sincronizacaoErroPendente);
+    }
+
+    sincronizacaoErroPendente = requestAnimationFrame(() => {
+      sincronizacaoErroPendente = null;
+
+      const valorDuracao = getComputedStyle(document.documentElement)
+        .getPropertyValue('--dur')
+        .trim();
+      const numeroDuracao = parseFloat(valorDuracao);
+      const duracao = Number.isFinite(numeroDuracao) && numeroDuracao > 0
+        ? (valorDuracao.endsWith('s') && !valorDuracao.endsWith('ms')
+            ? numeroDuracao * 1000
+            : numeroDuracao)
+        : 1500;
+
+      const tempoTimeline = document.timeline?.currentTime;
+      const agora = Number.isFinite(tempoTimeline)
+        ? tempoTimeline
+        : performance.now();
+      const faseGlobal = ((agora % duracao) + duracao) % duracao;
+
+      document.querySelectorAll(
+        '#formu li.erro-envio, ' +
+        '#botao-descricao-anterior.erro-guia, ' +
+        '#botao-descricao-seguinte.erro-guia'
+      ).forEach(elemento => {
+        elemento.getAnimations().forEach(animacao => {
+          if (
+            typeof animacao.animationName === 'string' &&
+            animacao.animationName.startsWith('vibracao-decrescente')
+          ) {
+            animacao.currentTime = faseGlobal;
+            animacao.play();
+          }
+        });
+      });
+    });
+  };
+
+  function validarAtividade({dados}) {
+    const erros = [];
+    if (!dados['entrada-professor']) erros.push('.campo-prof');
+    if (!window.tiposAtividade.valido(dados.tipo)) erros.push('.campo-tipo');
+    if (!window.datasAtividade.validar(dados)) erros.push('.campo-data');
+    if (_contarCaracteresUteis(dados['entrada-titulo']) < 5) erros.push('#entrada-titulo');
+    if (_contarCaracteresUteis(dados['entrada-detalhes'], true) < 10) erros.push('#entrada-detalhes');
+    return erros;
+  }
+
+  function mostrarErros() {
+    const {erros} = state.atual;
+    for (const el of lista.querySelectorAll('.erro-envio')) el.classList.remove('erro-envio');
+    for (const seletor of erros) lista.querySelector(seletor).classList.add('erro-envio');
+    desc.classList.toggle('erro-envio', erros.some(s => s.startsWith('#entrada-')));
+    if (state.userWantsExpanded && erros.some(s => s.startsWith('.campo-'))) {
+      state.userWantsExpanded = false;
+      state.atualizarExibicao();
+    }
+    btnAnt.classList.toggle('erro-guia', state.atividades.some((a, i) => i < state.currentIndex && a.erros.length));
+    btnSeg.classList.toggle('erro-guia', state.atividades.some((a, i) => i > state.currentIndex && a.erros.length));
+    sincronizarAnimacoesErro();
+  }
+
+  function limparErro(e) {
+    if (!state.atual.erros.length) return;
+    const restantes = state.atual.erros.filter(seletor => !e.target.closest(seletor));
+    if (restantes.length === state.atual.erros.length) return;
+    state.atual.erros = restantes;
+    mostrarErros();
+  }
+  formulario.addEventListener('focusin', limparErro);
+  formulario.addEventListener('mousedown', limparErro);
+  formulario.addEventListener('input', e => { if (e.isTrusted) limparErro(e); });
+
+  async function salvarEdicao({edicao, dados, arquivos}) {
+    const {area, nome_area, cor_area, prefixo_autor, tipo, prioridade, dia, mes, ano, data_fim} = dados;
+    const corpo = JSON.stringify({
+      area, nome_area: nome_area || null, cor_area: cor_area || null,
+      professor: dados['entrada-professor'], prefixo_autor, tipo, prioridade,
+      data: [ano, mes.padStart(2,'0'), dia.padStart(2,'0')].join('-'),
+      data_fim: data_fim || null,
+      descricao_titulo: dados['entrada-titulo'],
+      descricao_detalhes: dados['entrada-detalhes']
+    });
+    const url = '/api/atividades/' + encodeURIComponent(edicao.id);
+    // Uma nova tentativa retoma a etapa pendente sem repetir a edição.
+    if (edicaoConfirmada !== corpo) {
+      const resposta = await fetch(url, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: corpo
+      });
+      if (!resposta.ok || (await resposta.json()).error) throw new Error('erro ao salvar');
+      edicaoConfirmada = corpo;
+    }
+    const existentes = arquivos.filter(a => a._existente).map(a => a._path);
+    const novos = arquivos.filter(a => !a._existente);
+    if (!novos.length && JSON.stringify(existentes) === JSON.stringify(edicao.arquivos || [])) return;
+    const anexos = new FormData();
+    anexos.append('_anexos_existentes', JSON.stringify(existentes));
+    novos.forEach(f => anexos.append('arquivo', f, f.name));
+    const resposta = await fetch(url + '/anexos', {method:'POST', body:anexos});
+    if (!resposta.ok || (await resposta.json()).error) throw new Error('erro nos anexos');
+  }
+
+  async function postarAtividade({dados, arquivos}, anexosSalvos, salaId) {
+    const fd = new FormData();
+    for (const [chave, valor] of Object.entries(dados)) fd.append(chave, valor);
+    fd.append('marcador-tem-anexo', arquivos.length ? '1' : '0');
+    for (const arquivo of arquivos) {
+      if (!arquivo._existente) {
+        fd.append('arquivo', arquivo, arquivo.name);
+        continue;
+      }
+      // Ao duplicar uma atividade publicada, a cópia ganha um arquivo independente.
+      const caminho = arquivo._path;
+      if (!anexosSalvos.has(caminho)) {
+        const resposta = await fetch(await obterUrlAssinadaArquivo(caminho));
+        if (!resposta.ok) throw new Error('erro ao copiar anexo');
+        anexosSalvos.set(caminho, await resposta.blob());
+      }
+      fd.append('arquivo', anexosSalvos.get(caminho), arquivo.name.replace(/^\d{13}-/, ''));
+    }
+    if (salaId) fd.append('sala_id', String(salaId));
+    const resposta = await fetch('/', {method:'POST', body:fd});
+    if (!resposta.ok) throw new Error('erro ao postar');
+  }
+
+  formulario.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (envioEmAndamento) return;
+    guardarAtividade();
+    const {atividades, atual} = state;
+    for (const atividade of atividades) atividade.erros = validarAtividade(atividade);
+    const primeiraInvalida = atividades.findIndex(a => a.erros.length);
+    if (primeiraInvalida !== -1) {
+      if (!atual.erros.length) mostrarAtividade(primeiraInvalida);
+      else mostrarErros();
+      const ano = parseInt(state.atual.dados.ano);
+      if (Number.isFinite(ano) && !window.datasAtividade.anoPermitido(ano)) {
+        state.avisar('ano inválido', window.datasAtividade.avisoAno);
+      }
+      return;
+    }
+    mostrarErros();
+    if (!mostrarCarregamentoEnvio()) return;
+
+    const salaId = window._salaAtual?.id;
+    const anexosSalvos = new Map();
+    const pendentes = [];
+    const confirmadas = [];
+    // O servidor usa a hora e o nome para cada anexo. Envie as cópias em ordem.
+    for (const [i, atividade] of atividades.entries()) {
+      try {
+        if (atividade.edicao) await salvarEdicao(atividade);
+        else await postarAtividade(atividade, anexosSalvos, salaId);
+        confirmadas.push(i + 1);
+      } catch (erro) {
+        console.error('Falha na atividade ' + (i + 1), erro);
+        pendentes.push(atividade);
+      }
+    }
+    if (!pendentes.length) {
+      // O envio inteiro foi confirmado. Não grave de novo os campos na saída.
+      restaurando = true;
+      rascunho?.limpar();
+      atualizarBotaoFormulario(posicaoFormularioSalvo().edicao);
+      const {dia, mes, ano} = atual.dados;
+      concluirEnvio(Number(dia), Number(mes) - 1, Number(ano));
+    } else if (confirmadas.length) {
+      state.atividades = pendentes;
+      if (formulario.isConnected) mostrarAtividade(0);
+      const sucesso = confirmadas.length === 1 ? 'atividade ' + confirmadas[0] + ' enviada.' :
+        'atividades ' + confirmadas.join(' e ') + ' enviadas.';
+      informarFalha('envio parcial', sucesso + ' tente novamente com as que ficaram no formulário.');
+    } else if (atual.edicao && edicaoConfirmada) {
+      informarFalha('anexos pendentes', 'dados salvos. tente enviar os anexos novamente.');
+    } else {
+      informarFalha(atual.edicao ? 'erro ao salvar' : 'erro ao postar', 'envio não confirmado. o formulário foi mantido.');
+    }
+  });
+
+  if (itemEdicao) {
+    formulario.elements.prioridade.value = itemEdicao.prioridade === 'alta' ? 'alta' : 'baixa';
+    titulo.value = itemEdicao.descricao_titulo || '';
+    detalhes.value = itemEdicao.descricao_detalhes || '';
+    titulo.dispatchEvent(new Event('input'));
+    detalhes.dispatchEvent(new Event('input'));
+    const anexos = Array.isArray(itemEdicao.arquivos) ? itemEdicao.arquivos : [];
+    state.atual.arquivos = anexos.map(p => ({
+      _existente: true, _path: p, name: p.split('/').pop(), size: 1
+    }));
+    state.userWantsExpanded = anexos.length > 0;
+    state.atualizarExibicao();
+  }
+
+  const padrao = window.rascunhosAtividade.iniciais();
+  state.podeLimpar = () => {
+    if (restaurando || envioEmAndamento || !formulario.isConnected) return false;
+    guardarAtividade();
+    return window.rascunhosAtividade.temDados(state.atividades, padrao);
+  };
+
+  // A máscara percorre as linhas já desenhadas. Assim o texto centralizado
+  // não se desloca e a descrição mantém as quebras, as ligaduras e a rolagem.
+  function linhasVisiveis(el, medidor) {
+    const caixa = el.getBoundingClientRect();
+    if (!caixa.width || !caixa.height) return [];
+    const largura = el.offsetWidth, altura = el.offsetHeight;
+    if (el instanceof HTMLInputElement) {
+      const css = getComputedStyle(el);
+      medidor.font = css.fontWeight + ' ' + css.fontSize + ' ' + css.fontFamily;
+      medidor.letterSpacing = css.letterSpacing === 'normal' ? '0px' : css.letterSpacing;
+      const margem = parseFloat(css.paddingLeft);
+      const livre = largura - margem - parseFloat(css.paddingRight);
+      const texto = Math.min(livre, medidor.measureText(el.value).width);
+      const x = margem + (css.textAlign === 'center' ? (livre - texto) / 2 : 0);
+      return texto ? [{x, fim:x + texto, y:altura / 2}] : [];
+    }
+    const linhas = [];
+    const intervalo = document.createRange();
+    intervalo.selectNodeContents(el);
+    const trechos = Array.from(intervalo.getClientRects())
+      .filter(r => r.width && r.bottom > caixa.top && r.top < caixa.bottom)
+      .sort((a, b) => a.top - b.top);
+    for (const trecho of trechos) {
+      const x = Math.max(0, (trecho.left - caixa.left) * largura / caixa.width);
+      const fim = Math.min(largura, (trecho.right - caixa.left) * largura / caixa.width);
+      if (fim <= x) continue;
+      const y = (trecho.top + trecho.height / 2 - caixa.top) * altura / caixa.height;
+      const anterior = linhas.at(-1);
+      if (anterior && Math.abs(anterior.y - y) < 4) {
+        anterior.x = Math.min(anterior.x, x);
+        anterior.fim = Math.max(anterior.fim, fim);
+      } else linhas.push({x, fim, y});
+    }
+    return linhas;
+  }
+
+  function apagarLinhas(el, linhas, tempo, deslocamento, distancia) {
+    const altura = el.offsetHeight, meio = el.offsetWidth + 16;
+    const mascara = 'linear-gradient(90deg, #000 calc(50% - 7px), transparent calc(50% + 7px))';
+    const tamanhos = [], posicoes = [];
+    let topo = 0;
+    linhas.forEach((linha, i) => {
+      const proxima = linhas[i + 1];
+      const base = proxima ? Math.round((linha.y + proxima.y) / 2) : altura;
+      linha.topo = topo;
+      tamanhos.push(2 * meio + 'px ' + (base - topo) + 'px');
+      posicoes.push((linha.fim + 10 - meio) + 'px ' + topo + 'px');
+      topo = base;
+    });
+    const textura = {
+      maskImage: linhas.map(() => mascara).join(','),
+      maskSize: tamanhos.join(','),
+      maskRepeat: 'no-repeat'
+    };
+    const quadros = [];
+    function quadro(offset) {
+      quadros.push({...textura, maskPosition:posicoes.join(','), offset:Math.min(1,offset)});
+    }
+    quadro(0);
+    if (deslocamento) quadro(deslocamento / distancia);
+    for (let i = linhas.length - 1; i >= 0; i--) {
+      const linha = linhas[i];
+      deslocamento += linha.percurso;
+      posicoes[i] = (linha.x - 10 - meio) + 'px ' + linha.topo + 'px';
+      quadro(deslocamento / distancia);
+    }
+    if (quadros.at(-1).offset < 1) quadro(1);
+    // A última letra e sua sombra somem por completo, inclusive com zoom fracionário.
+    quadros[0].opacity = 1;
+    quadros.at(-1).opacity = 0;
+    quadros.splice(quadros.findIndex(q => q.offset > .92), 0, {offset:.92, opacity:1});
+    return el.animate(quadros, tempo);
+  }
+
+  async function apagarValores(dados) {
+    if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    formulario.classList.add('limpando');
+    const tempos = temposDeslizador(lista);
+    const duracao = tempos.total;
+    const grupos = [], saidas = [], mascaras = [], entradas = [];
+    const medidor = document.createElement('canvas').getContext('2d');
+    function incluir(seletor) {
+      const textos = [];
+      for (const el of formulario.querySelectorAll(seletor)) {
+        const linhas = linhasVisiveis(el, medidor);
+        if (linhas.length) textos.push({el, linhas});
+      }
+      if (textos.length) {
+        grupos.push(textos);
+        entradas.push(seletor);
+      }
+    }
+    if (!state.userWantsExpanded && (dados['entrada-professor'] || dados.prefixo_autor)) {
+      incluir('#visor-professor > span');
+    }
+    if (titulo.value) incluir('#entrada-titulo');
+    if (detalhes.value) incluir('.preview-detalhes');
+
+    // Os dois seletores voltam pela mesma transição dos controles do formulário.
+    let tipoAnterior;
+    if (!state.userWantsExpanded) {
+      if (dados.area !== padrao.area) {
+        const area = formulario.elements.deslizador;
+        area.valueAsNumber = window.areaAtividade.nomes.indexOf(padrao.area);
+        area.dispatchEvent(new Event('input'));
+      }
+      if (dados.prioridade !== padrao.prioridade) formulario.elements.prioridade.value = padrao.prioridade;
+      const botaoCargo = formulario.querySelector('.alternar-funcao');
+      botaoCargo.classList.remove('ativo');
+      botaoCargo.setAttribute('aria-expanded', 'false');
+
+      if (dados.data_fim || ['dia','mes','ano'].some(c => dados[c] !== padrao[c])) {
+        saidas.push(...restaurarData(padrao, tempos));
+      }
+
+      // A categoria troca de uma vez, sem apagar letras nem deixar a linha vazia.
+      if (dados.tipo !== padrao.tipo) {
+        const texto = formulario.querySelector('#texto-selecao');
+        const estilo = getComputedStyle(texto);
+        tipoAnterior = document.createElement('span');
+        tipoAnterior.className = 'tipo-anterior';
+        tipoAnterior.setAttribute('aria-hidden', 'true');
+        tipoAnterior.textContent = texto.textContent;
+        tipoAnterior.style.width = estilo.width;
+        tipoAnterior.style.backgroundColor = estilo.backgroundColor;
+        tipoAnterior.style.textShadow = estilo.textShadow;
+        texto.before(tipoAnterior);
+        restaurarTipo(padrao.tipo);
+        const troca = {duration:duracao, easing:'ease', fill:'both'};
+        saidas.push(
+          tipoAnterior.animate([{opacity:1,translate:'0 0'}, {opacity:0,translate:'0 -72%'}], troca),
+          texto.animate([{opacity:0,translate:'0 72%'}, {opacity:1,translate:'0 0'}], troca)
+        );
+      }
+    }
+    // O apagamento e a volta dos textos de exemplo cabem no mesmo movimento.
+    const tempoTexto = Math.round(duracao * .72);
+    const tempo = {duration:tempoTexto, easing:'cubic-bezier(.32,.06,.58,.96)', fill:'both'};
+    for (const textos of grupos) {
+      // O cargo só começa a desaparecer quando o nome termina.
+      let distancia = 0;
+      textos.reverse();
+      for (const parte of textos) {
+        parte.inicio = distancia;
+        for (const linha of parte.linhas) {
+          linha.percurso = linha.fim - linha.x + 20;
+          distancia += linha.percurso;
+        }
+      }
+      for (const {el, linhas, inicio} of textos) {
+        mascaras.push(apagarLinhas(el, linhas, tempo, inicio, distancia));
+      }
+    }
+    if (state.userWantsExpanded && state.atual.arquivos.length) {
+      for (const el of formulario.querySelectorAll('#painel-arquivos-anexados > *')) {
+        saidas.push(el.animate([{opacity:1},{opacity:0}], {
+          duration:duracao, easing:'ease-in-out', fill:'both'
+        }));
+      }
+    }
+    const deslizadores = Array.from(lista.querySelectorAll('#deslizador-bola, .botao-bola'))
+      .flatMap(el => el.getAnimations());
+    const controles = Promise.allSettled([...saidas, ...deslizadores].map(a => a.finished));
+    if (mascaras.length) {
+      await Promise.allSettled(mascaras.map(a => a.finished));
+      const inicio = mascaras[0].startTime;
+      if (formulario.isConnected && !itemEdicao) {
+        if (!state.userWantsExpanded) restaurarAutor('', '');
+        titulo.value = detalhes.value = '';
+        desc.querySelector('.preview-detalhes').replaceChildren();
+        const exemplos = Array.from(lista.querySelectorAll(entradas.join(',')), el => {
+          const entrada = el.animate([{opacity:0}, {opacity:1}], {
+            duration:duracao - tempoTexto, easing:'ease-out', fill:'backwards'
+          });
+          // Compensa a fração de quadro entre o fim da máscara e a nova pintura.
+          if (inicio != null) entrada.startTime = inicio + tempoTexto;
+          return entrada.finished;
+        });
+        // Libera a máscara só depois de trocar o conteúdo e preparar os exemplos.
+        mascaras.splice(0).forEach(a => a.cancel());
+        await Promise.allSettled(exemplos);
+      }
+    }
+    await controles;
+    // Durante uma edição o formulário antigo ainda contém os valores descartados.
+    // Mantenha a última imagem oculta até a substituição dele e dos anexos.
+    return () => {
+      tipoAnterior?.remove();
+      for (const animacao of [...mascaras, ...saidas]) animacao.cancel();
+      formulario.classList.remove('limpando');
+    };
+  }
+
+  async function reiniciarFormulario() {
+    if (!state.podeLimpar()) return;
+    restaurando = true;
+    formulario.inert = true;
+    const liberar = await apagarValores(state.atual.dados);
+    try {
+      if (!formulario.isConnected) return;
+      if (itemEdicao) {
+        // Ao descartar uma edição, retome a criação que estava guardada à parte.
+        abrirModalCadastroTarefaSemTransicao(null);
+        return;
+      }
+      Object.assign(padrao, window.rascunhosAtividade.iniciais());
+      state.atividades = [{dados:{...padrao}, arquivos:[], erros:[]}];
+      mostrarAtividade(0);
+    } finally {
+      liberar?.();
+      restaurando = false;
+      formulario.inert = false;
+    }
+  }
+  state.limpar = () => {
+    if (!state.podeLimpar()) return;
+    rascunho?.limpar();
+    reiniciarFormulario();
+  };
+  if (rascunho) {
+    const sincronizar = e => {
+      if (e.key === rascunho.chave && e.newValue === null) {
+        rascunho.esquecer();
+        reiniciarFormulario();
+      }
+    };
+    window.addEventListener('storage', sincronizar, {signal:ouvintes.signal});
+  }
+  formulario.addEventListener('input', salvarRascunho);
+  formulario.addEventListener('change', salvarRascunho);
+
+  async function recuperarRascunho() {
+    formulario.inert = true;
+    let salvo;
+    try {
+      salvo = await rascunho?.restaurar();
+      if (!formulario.isConnected) return;
+      if (salvo && salvo.atividades.length <= limiteAtividades) {
+        window.mencoesRascunho?.restaurar(salvo.mencoes);
+        state.atividades = salvo.atividades;
+        state.userWantsExpanded = salvo.userWantsExpanded;
+        mostrarAtividade(salvo.currentIndex, salvo.editarCargo);
+        if (salvo.faltando) state.avisar('anexo indisponível', 'confira os anexos do rascunho antes de postar.');
+      }
+      if (dataEscolhida) {
+        const [dia, mes, ano] = dataEscolhida.split('/');
+        restaurarData({dia, mes, ano, data_fim:''});
+      }
+    } catch (erro) {
+      console.error('Falha na recuperação do rascunho.', erro);
+      avisarFalhaLocal('campos');
+      return;
+    } finally {
+      if (!formulario.dataset.subtitulo) atualizarNavegacao();
+      restaurando = false;
+      formulario.inert = false;
+    }
+    // Registre a primeira abertura sem regravar um rascunho já existente.
+    if (dataEscolhida || (itemEdicao && !salvo)) salvarRascunho();
+  }
+  recuperarRascunho();
 
   const menuExterno = document.getElementById('menu-externo');
   if (menuExterno) {
@@ -5255,11 +5466,34 @@ function _inicializarLogicaFormulario(itemEdicao) {
    Modal de drive — HTML template
    (mesmo visual do modal-formulario, sem campo de link para horário)
    ══════════════════════════════════════════════════════════ */
-const _htmlModalDrive = (semLink = false) => `
+/*!
+ * Lucide inbox – https://lucide.dev/icons/inbox
+ * ISC License
+ * Copyright (c) 2026 Lucide Icons and Contributors
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+const iconeArquivarMaterial = `
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
+    <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" />
+  </svg>`;
+
+const _htmlModalDrive = (semLink = false, plataforma = false) => `
 <div class="modal-overlay aberto" id="modal-drive-overlay">
-  <div class="modal-drive">
+  <div class="modal-drive${plataforma ? ' modal-plataforma' : ''}" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-drive">
     <main id="form-drive-container">
-      <form id="form-drive">
+      <form id="form-drive"${plataforma ? ' novalidate' : ''}>
         <ul id="lista-campos-drive">
           <li class="topo-modal-drive">
             <button class="fechar" type="button" id="botao-fechar-drive" aria-label="Fechar cadastro">
@@ -5269,11 +5503,13 @@ const _htmlModalDrive = (semLink = false) => `
             </button>
             <h2 id="titulo-modal-drive">adicionar drive</h2>
           </li>
-          <li class="campo-autor">
-            ${campoDe('autor')}
-          </li>
+          ${plataforma ? `
+          <li class="campo-plataforma">
+            <label class="nome-campo" for="plataforma-nome">Nome:</label>
+            <input id="plataforma-nome" aria-label="nome da plataforma" maxlength="60" placeholder="nome da plataforma" autocomplete="off">
+          </li>` : `<li class="campo-autor">${campoDe('autor')}</li>`}
           <li class="campo-disciplina">
-            <a class="nome-campo">Área:</a>
+            <label class="nome-campo" for="texto-disciplina">Área:</label>
             <div id="painel-disciplina">
               <input id="texto-disciplina" type="text" aria-label="Nome da área" autocomplete="off" spellcheck="false" autocapitalize="characters" enterkeyhint="done">
               <div id="seletor-disciplina-container">
@@ -5283,15 +5519,27 @@ const _htmlModalDrive = (semLink = false) => `
               </div>
             </div>
           </li>
+          ${plataforma ? `
+          <li class="campo-multilinha">
+            <label class="nome-campo" for="plataforma-descricao">Descrição de acesso:</label>
+            <div class="caixa-multilinha">
+              <textarea id="plataforma-descricao" required maxlength="100" placeholder="descrição aqui..." autocomplete="off" rows="5"></textarea>
+            </div>
+          </li>` : ''}
           ${semLink ? '' : `
-          <li class="campo-link" id="li-campo-link">
-            <a class="nome-campo">Caminho de acesso:</a>
-            <div id="container-link">
-              <textarea id="entrada-link" name="entrada-link" placeholder="link aqui..." spellcheck="false" rows="5"></textarea>
+          <li class="campo-link campo-multilinha" id="li-campo-link">
+            <label class="nome-campo" for="entrada-link">Caminho de acesso:</label>
+            <div class="caixa-multilinha" id="container-link">
+              <textarea id="entrada-link" aria-label="link de acesso" inputmode="url" name="entrada-link" placeholder="link aqui..." spellcheck="false" rows="5"></textarea>
               <div class="preview-link" aria-hidden="true"></div>
             </div>
           </li>`}
           <li id="secao-salvar">
+            ${semLink ? '' : `
+            <button type="button" id="botao-arquivar-material" aria-pressed="false"
+              aria-label="arquivar ${plataforma ? 'plataforma' : 'drive'}" aria-description="confirme em salvar">
+              ${iconeArquivarMaterial}
+            </button>`}
             <button type="submit" id="botao-salvar-drive">Salvar</button>
           </li>
         </ul>
@@ -5305,7 +5553,6 @@ const _htmlModalDrive = (semLink = false) => `
    Modal de drive — estado e funções
    ══════════════════════════════════════════════════════════ */
 let _modalDriveEl = null;
-let _modalDriveItemId = null; // null = criação, número = edição
 
 function linkDriveValido(valor) {
   if (typeof valor !== 'string' || !/^https?:\/\/[^/?#\\]/i.test(valor) || /[\s\\]/.test(valor)) return false;
@@ -5317,24 +5564,27 @@ function linkDriveValido(valor) {
   }
 }
 
-function _abrirModalDrive(itemEdicao, semLink = false) {
+function _abrirModalDrive(itemEdicao, semLink = false, plataforma = false) {
   // Destrói instância anterior se existir
   if (_modalDriveEl) { _modalDriveEl.remove(); _modalDriveEl = null; }
 
   const wrapper = document.createElement('div');
-  wrapper.innerHTML = _htmlModalDrive(semLink);
+  wrapper.innerHTML = _htmlModalDrive(semLink, plataforma);
   _modalDriveEl = wrapper.firstElementChild;
   document.body.appendChild(_modalDriveEl);
-  _modalDriveItemId = itemEdicao ? (itemEdicao.id ?? itemEdicao._id ?? null) : null;
 
   const titulo = document.getElementById('titulo-modal-drive');
-  if (titulo) titulo.textContent = semLink
-    ? (itemEdicao ? 'editar horário' : 'editar horário')
-    : (itemEdicao ? 'editar drive' : 'adicionar drive');
-
+  const recurso = plataforma ? 'plataformas' : 'drives';
+  const itemId = itemEdicao?.id ?? itemEdicao?._id ?? null;
+  const nomeMaterial = plataforma ? 'plataforma' : 'drive';
+  titulo.textContent = semLink ? 'editar horário' : (itemEdicao ? 'editar ' : 'adicionar ') + nomeMaterial;
   window.areaAtividade.instalar(_modalDriveEl.querySelector('.campo-disciplina'), itemEdicao);
-
-  instalarCampoAutor('autor', itemEdicao);
+  if (plataforma) {
+    document.getElementById('plataforma-nome').value = itemEdicao?.nome || '';
+    document.getElementById('plataforma-descricao').value = itemEdicao?.descricao || '';
+    document.getElementById('entrada-link').maxLength = 2048;
+    document.getElementById('botao-salvar-drive').textContent = 'salvar';
+  } else instalarCampoAutor('autor', itemEdicao);
 
   // ── Preview de link ───────────────────────────────────
   if (!semLink) {
@@ -5360,25 +5610,25 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
 
   // ── Fechar ────────────────────────────────────────────
   const btnFechar = document.getElementById('botao-fechar-drive');
+  const overlay = _modalDriveEl;
   const fechar = () => {
-    if (!_modalDriveEl) return;
     document.removeEventListener('keydown', _escDrive);
-    const overlay = _modalDriveEl;
-    const card = overlay.querySelector('.modal-drive');
-    overlay.classList.add('saindo');
-    if (card) card.classList.add('saindo');
-    setTimeout(() => {
-      if (overlay.parentNode) overlay.remove();
-      if (_modalDriveEl === overlay) { _modalDriveEl = null; _modalDriveItemId = null; }
-    }, 260);
+    recolherModal(overlay, () => {
+      overlay.remove();
+      if (_modalDriveEl === overlay) _modalDriveEl = null;
+    });
   };
   if (btnFechar) btnFechar.addEventListener('click', fechar);
-  _modalDriveEl.addEventListener('click', e => { if (e.target === _modalDriveEl) fechar(); });
+  overlay.addEventListener('click', e => { if (e.target === overlay) fechar(); });
   const _escDrive = e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) fechar(); };
   document.addEventListener('keydown', _escDrive);
 
   // ── Remover erro ao clicar na li ─────────────────────
   const lista = document.getElementById('lista-campos-drive');
+  lista?.addEventListener('input', e => {
+    e.target.closest('li')?.classList.remove('erro-envio');
+    e.target.removeAttribute('aria-invalid');
+  });
   if (lista) lista.addEventListener('click', function(e) {
     const li = e.target.closest('li');
     if (li) li.classList.remove('erro-envio');
@@ -5387,39 +5637,58 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
   // ── Envio ─────────────────────────────────────────────
   const form = document.getElementById('form-drive');
   if (semLink) return fechar;
+  const botaoArquivar = form.querySelector('#botao-arquivar-material');
+  const arquivadoInicial = itemEdicao?.arquivado === true;
   let envioDriveEmAndamento = false;
+
+  // A escolha pertence ao modal até a confirmação em Salvar.
+  function marcarArquivamento(marcado) {
+    botaoArquivar.setAttribute('aria-pressed', String(marcado));
+    botaoArquivar.dataset.dica = marcado ? 'desarquivar' : 'arquivar';
+  }
+  marcarArquivamento(arquivadoInicial);
+  botaoArquivar.addEventListener('click', () => {
+    marcarArquivamento(botaoArquivar.getAttribute('aria-pressed') !== 'true');
+  });
 
   if (form) form.addEventListener('submit', async function(e) {
     e.preventDefault();
     if (envioDriveEmAndamento) return;
 
-    const seletor = document.getElementById('seletor-disciplina');
-    const autor = limparNomeAutor(document.getElementById('entrada-autor').value);
-    const linkEl  = document.getElementById('entrada-link');
-    const link    = linkEl ? linkEl.value.trim() : null;
-
-    // Valida
-    let ok = true;
-    const campoAutor = document.querySelector('.campo-autor');
-    const campoLink  = document.querySelector('.campo-link');
-    if (!autor) { if (campoAutor) campoAutor.classList.add('erro-envio'); ok = false; }
-    if (!semLink) {
-      const temLink = linkDriveValido(link);
-      if (!temLink) { if (campoLink) campoLink.classList.add('erro-envio'); ok = false; }
+    const seletor = form.querySelector('#seletor-disciplina');
+    const nome = plataforma ? form.querySelector('#plataforma-nome') : form.querySelector('#entrada-autor');
+    const autor = plataforma ? nome.value.trim().replace(/\s+/g, ' ') : limparNomeAutor(nome.value);
+    const descricaoEl = form.querySelector('#plataforma-descricao');
+    const descricao = descricaoEl?.value.trim();
+    const linkEl = form.querySelector('#entrada-link');
+    const link = linkEl.value.trim();
+    const valido = linkDriveValido(link) && (!plataforma || !(new URL(link).username || new URL(link).password));
+    const campos = [[nome, !autor]];
+    if (plataforma) campos.push([descricaoEl, !descricao]);
+    campos.push([linkEl, !valido]);
+    for (const [campo, erro] of campos) {
+      campo.closest('li').classList.toggle('erro-envio', erro);
+      campo.setAttribute('aria-invalid', String(erro));
     }
-    if (!ok) return;
-
-    const idxArea = parseInt(seletor?.value ?? '0');
+    const primeiroErro = campos.find(([, erro]) => erro);
+    if (primeiroErro) {
+      primeiroErro[0].focus();
+      return;
+    }
     const payload = {
-      area: window.areaAtividade.nomes[idxArea],
-      ...window.areaAtividade.valores(document.getElementById('texto-disciplina')),
-      professor: autor,
-      prefixo_autor: funcaoDoCampo('autor'),
-      ...(semLink ? {} : { link }),
-      ...(window._salaAtual?.id ? { sala_id: window._salaAtual.id } : {}),
+      area: window.areaAtividade.nomes[seletor.valueAsNumber],
+      ...window.areaAtividade.valores(form.querySelector('#texto-disciplina')),
+      ...(plataforma ? {nome:autor, descricao}
+                     : {professor:autor, prefixo_autor:funcaoDoCampo('autor')}),
+      link, sala_id:window._salaAtual?.id,
     };
 
+    const arquivado = botaoArquivar.getAttribute('aria-pressed') === 'true';
+    const mudouArquivo = arquivado !== arquivadoInicial;
+    if (mudouArquivo) payload.arquivado = arquivado;
+
     envioDriveEmAndamento = true;
+    botaoArquivar.disabled = true;
 
     const botao = document.getElementById('botao-salvar-drive');
     if (botao) botao.disabled = true;
@@ -5431,22 +5700,20 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
     document.body.appendChild(overlayEnvioDrive);
 
     try {
-      let res, json;
-      if (_modalDriveItemId != null) {
-        // EDITAR
-        res  = await fetch(`/api/drives/${_modalDriveItemId}`, { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-        json = await res.json();
-      } else {
-        // CRIAR
-        res  = await fetch('/api/drives', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-        json = await res.json();
-      }
-      if (!res.ok) throw new Error(json.error || 'Erro ao salvar');
+      const caminho = '/api/' + recurso + (itemId == null ? '' : '/' + encodeURIComponent(itemId));
+      const res = await fetch(caminho, {
+        method:itemId == null ? 'POST' : 'PUT',
+        headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'erro ao salvar');
       fechar();
-
-      // Recarrega drives na UI
-      await carregarDrives();
-      _iniciarCardDrive();
+      if (plataforma) {
+        window.plataformas.aplicar(json);
+      } else {
+        await carregarDrives();
+        _iniciarCardDrive(mudouArquivo ? itemId ?? json.id : null);
+      }
 
       overlayEnvioDrive.remove();
       envioDriveEmAndamento = false;
@@ -5456,13 +5723,14 @@ function _abrirModalDrive(itemEdicao, semLink = false) {
       setTimeout(() => {
         overlayEnvioDrive.remove();
         envioDriveEmAndamento = false;
+        botaoArquivar.disabled = false;
 
         if (botao) {
           botao.disabled = false;
           botao.textContent = 'erro — tente novamente';
 
           setTimeout(() => {
-            botao.textContent = 'Salvar';
+            botao.textContent = plataforma ? 'salvar' : 'Salvar';
           }, 2500);
         }
       }, 5000);
@@ -5602,7 +5870,7 @@ function _htmlConteudoManual(abaId) {
     return `
       <li>
         <div class="manual-texto-simples">
-          <span class="texto-manual-comum"><span id="manual-material-horario">grade de aulas</span>, <span id="manual-material-drive">drives acadêmicos</span> e <span id="manual-material-plataforma">plataformas de apoio</span> disponibilizados pelos professores e escola</span>
+          <span class="texto-manual-comum"><span id="manual-material-horario">grade de aulas</span>, <span id="manual-material-drive">drives acadêmicos</span> e <span id="manual-material-plataforma">plataformas de apoio</span> disponíveis na sala</span>
         </div>
       </li>`;
   }
@@ -5664,8 +5932,12 @@ function _htmlConteudoManual(abaId) {
         <button id="botao-rever-guia" type="button" class="manual-config-rever-guia"><h2 class="manual-config-rever-guia-texto">guia</h2></button>
       </li>
       <li id="manual-config-li-sair">
-        <button id="botao-sair-sala" type="button" class="manual-config-sair-sala"><h2 id="manual-config-sair-sala-texto">sair</h2></button>
-      </li>`;
+        <button id="botao-sair-sala" data-dica="trocar de sala" type="button" class="manual-config-sair-sala"><h2>trocar sala</h2></button>
+      </li>
+      ${sessao ? `<li>
+        <button id="botao-sair-adm" data-dica="sair do login" type="button" class="manual-config-sair-sala" aria-label="Sair do login de administrador"><h2>sair</h2></button>
+      </li>` : ''}
+      <li id="mensagem-saida" class="mensagem-validacao" role="alert"></li>`;
   }
 
   if (abaId === 'login') {
@@ -5698,7 +5970,6 @@ function _vincularPreviaManual(overlay, signal) {
     const textoMateria = document.getElementById('texto-materia');
     const area = window.areaAtividade.nomes[document.getElementById('deslizador')?.valueAsNumber ?? 0];
     if (areaEl) areaEl.textContent = area;
-    window.areaAtividade.rotular(card, window.areaAtividade.valores(textoMateria));
 
     // Normaliza área para classe CSS
     const areaNorm = area.toLowerCase()
@@ -5750,11 +6021,8 @@ function _vincularPreviaManual(overlay, signal) {
     const profVal = profInput ? profInput.value.trim() : '';
     if (profEl) mostrarAutorNoCard(profEl, profVal || 'vazio', funcaoDoCampo('professor'));
 
-    // Título e Detalhes — lê do bloco ativo (currentIndex)
-    const formState = window._formState;
-    const idxAtivo = formState ? formState.currentIndex : 0;
-    const blocoAtivo = document.querySelector(`.bloco-descricao[data-indice="${idxAtivo}"]`)
-                    || document.querySelector('.bloco-descricao');
+    // O formulário contém somente os campos da atividade aberta.
+    const blocoAtivo = document.querySelector('.bloco-descricao');
     const titInput = blocoAtivo ? blocoAtivo.querySelector('#entrada-titulo') : null;
     const titVal = titInput ? titInput.value.trim() : '';
     if (tituloEl) tituloEl.textContent = titVal || 'sem título';
@@ -5779,12 +6047,12 @@ function _vincularPreviaManual(overlay, signal) {
     window._aplicarChocolatePrevia?.(card,detVal);
     // Anexos — exibe os arquivos do bloco ativo no card preview
     let anexosPrevia = card.querySelector('.lista-anexos-card');
-    const arquivosAtivos = formState ? (formState.arquivos[idxAtivo] || []) : [];
+    const arquivosAtivos = window._formState?.atual.arquivos || [];
     if (arquivosAtivos.length > 0) {
       if (!anexosPrevia) {
         anexosPrevia = document.createElement('div');
         anexosPrevia.className = 'lista-anexos-card';
-        card.appendChild(anexosPrevia);
+        (card.querySelector('.paleta-frente') || card).appendChild(anexosPrevia);
       }
       card.classList.add('estado-com-anexo');
       anexosPrevia.innerHTML = arquivosAtivos.map(arq => {
@@ -5793,7 +6061,7 @@ function _vincularPreviaManual(overlay, signal) {
         return `
           <div class="card-arquivo-anexo" style="pointer-events:none">
             <div class="icone-arquivo-anexo">${ext}</div>
-            <div class="nome-arquivo-anexo" title="${nome}">${nome}</div>
+            <div class="nome-arquivo-anexo" data-dica-corte>${nome}</div>
             <div class="tamanho-arquivo-anexo">Anexo</div>
           </div>`;
       }).join('');
@@ -5801,6 +6069,8 @@ function _vincularPreviaManual(overlay, signal) {
       if (anexosPrevia) { anexosPrevia.remove(); }
       card.classList.remove('estado-com-anexo');
     }
+
+    window.areaAtividade.rotular(card, {area, ...window.areaAtividade.valores(textoMateria)});
 
     // Atualiza altura do card-detalhes (limitado a 15 vezes --valor-vh)
     const detDiv = card.querySelector('.card-detalhes');
@@ -5897,37 +6167,9 @@ function abrirModalManual(abaId, aoFechar) {
       guiaSala.reabrir();
     });
 
-    const btnSairSala = _modalManualEl.querySelector('#botao-sair-sala');
-    if (btnSairSala) {
-      btnSairSala.addEventListener('click', async () => {
-        fechar();
-
-        try {
-          await fetch('/api/logout', { method: 'POST' });
-        } catch (e) {
-          console.error('[logout]', e);
-        }
-
-        /* Se for admin de sala específica (sala_id ≠ 0), encerra a sessão também */
-        if (sessao) {
-          try {
-            const usuarioSalvo = JSON.parse(localStorage.getItem('usuarioLogado') || 'null');
-            const salaIdAdmin  = usuarioSalvo ? Number(usuarioSalvo.sala_id) : NaN;
-            if (salaIdAdmin !== 0) {
-              try { localStorage.removeItem('usuarioLogado'); } catch(e) {}
-            }
-          } catch(e) {}
-        }
-
-        window._salaAtual = null;
-        ultimaBuscaAtividades++;
-        todosDados = [];
-        window.tiposAtividade.lerCatalogo([]);
-        window._codigoSalaAtual = null;
-        try { localStorage.removeItem('salaAtual'); } catch(e) {}
-        location.replace('/calendario');
-      });
-    }
+    _modalManualEl.querySelectorAll('.manual-config-sair-sala').forEach(botao => {
+      botao.addEventListener('click', sairPelasConfiguracoes);
+    });
   }
 
   if (abaId === 'btn-calendario') vincularTiposManualExtra(_modalManualEl, () => fechar());
@@ -5935,20 +6177,12 @@ function abrirModalManual(abaId, aoFechar) {
 
   const overlay = _modalManualEl;
   const fechar = () => {
-    if (_modalManualEl !== overlay || overlay.classList.contains('saindo')) return;
+    if (_modalManualEl !== overlay) return;
     eventos.abort();
-    const card = overlay.querySelector('.modal-manual');
-
-    overlay.classList.add('saindo');
-    if (card) card.classList.add('saindo');
-
-    setTimeout(() => {
+    return recolherModal(overlay, () => {
       _removerModalManual(overlay);
-
-      if (typeof aoFechar === 'function') {
-        aoFechar();
-      }
-    }, 260);
+      if (typeof aoFechar === 'function') aoFechar();
+    });
   };
 
   if (btnFechar) {
@@ -6120,8 +6354,10 @@ function _garantirOverlayApagarDrive() {
   });
 }
 
-function _exibirConfirmacaoApagarDrive(driveId, nomeLabel, cardEl) {
+function _exibirConfirmacaoApagarDrive(driveId, nomeLabel, cardEl, plataforma = false) {
   _garantirOverlayApagarDrive();
+  const recurso = plataforma ? 'plataformas' : 'drives';
+  _overlayApagarDrive.querySelector('h2').textContent = plataforma ? 'apagar plataforma?' : 'apagar drive?';
   const sub = document.getElementById('_apagar-drive-subtitulo');
   if (sub) sub.textContent = nomeLabel;
   const btnConf = document.getElementById('_apagar-drive-confirmar');
@@ -6142,7 +6378,7 @@ function _exibirConfirmacaoApagarDrive(driveId, nomeLabel, cardEl) {
     document.body.appendChild(overlayCarregandoApagar);
 
     try {
-      const r = await fetch(`/api/drives/${driveId}`, { method: 'DELETE' });
+      const r = await fetch(`/api/${recurso}/${encodeURIComponent(driveId)}`, { method: 'DELETE' });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || 'Erro ao apagar');
 
@@ -6154,8 +6390,11 @@ function _exibirConfirmacaoApagarDrive(driveId, nomeLabel, cardEl) {
       cardEl.style.transform = 'scale(0.92)';
 
       setTimeout(() => {
-        cardEl.remove();
-        _drives = _drives.filter(d => String(d.id) !== String(driveId));
+        if (plataforma) window.plataformas.aplicar({id:driveId}, true);
+        else {
+          cardEl.remove();
+          _drives = _drives.filter(d => String(d.id) !== String(driveId));
+        }
       }, 320);
     } catch (err) {
       console.error('[apagar-drive]', err);
@@ -6371,20 +6610,32 @@ function _bindHorarioEditorCliques() {
 /* ══════════════════════════════════════════════════════════
    Modal de adicionar tarefa (representante)
    ══════════════════════════════════════════════════════════ */
-function abrirModalCadastroTarefa(itemEdicao) {
+async function abrirModalCadastroTarefa(itemEdicao, dataEscolhida) {
+  const sala = window._salaAtual?.id, usuario = sessao?.id;
+  if (itemEdicao) {
+    window.rascunhosAtividade.selecionarEdicao(sala, usuario, itemEdicao.id);
+  } else {
+    const id = window.rascunhosAtividade.edicaoPendente(sala, usuario);
+    if (id) {
+      const sequencia = sequenciaPainel;
+      if (!todosDados.length) await (carregamentoCalendario || carregarDadosAtividades());
+      if (sequencia !== sequenciaPainel || usuario !== sessao?.id || sala !== window._salaAtual?.id) return;
+      itemEdicao = todosDados.find(item => String(item.id) === id)
+        || window.rascunhosAtividade.abrir(sala, usuario, {id})?.referenciaEdicao();
+    }
+  }
   const ordem=[...document.querySelectorAll('.nav-btn')].map(el=>el.id);
   const sentido=ordem.indexOf('botao-navbar-adicionar')>=ordem.indexOf(ultimoPainelId)?1:-1;
   ultimoPainelId='botao-navbar-adicionar';
-  return transicionarPainel(() => abrirModalCadastroTarefaSemTransicao(itemEdicao), true, sentido);
+  return transicionarPainel(() => abrirModalCadastroTarefaSemTransicao(itemEdicao, dataEscolhida), true, sentido);
 }
-function abrirModalCadastroTarefaSemTransicao(itemEdicao) {
-  resetarEditorCalendario();
-  resetarEditorMaterial();
+function abrirModalCadastroTarefaSemTransicao(itemEdicao, dataEscolhida) {
+  fecharEditorCalendario();
+  fecharEditorMaterial();
   limparConteudo();
   conteudoTipo.innerHTML = _htmlFormulario;
   mostrarConteudo();
-  _inicializarLogicaFormulario(itemEdicao || null);
-  window.datasAtividade.instalar(itemEdicao);
+  _inicializarLogicaFormulario(itemEdicao || null, dataEscolhida);
   if (falhaAtividades) carregarDadosAtividades();
   atualizarModoBotaoAcao('admin', 'bnt-proximo'); // formu ativo → modo manual
 }
@@ -6405,11 +6656,16 @@ function iniciarAnimacaoTituloLogin() {
   cursor.textContent = '|'; // <- faltava isso
 
   const palavras = [
-    'aluno?',
-    'professor?',
-    'administrador?',
-    'representante?',
-    'coordenador?',
+    'uma ideia?',
+    'novos planos?',
+    'um lembrete?',
+    'mudou a data?',
+    'um compromisso?',
+    'algum aviso?',
+    'uma novidade?',
+    'vamos atualizar?',
+    'um novo plano?',
+    'algo novo?',
   ];
 
   const escrever = criarEscritaTituloLogin(h2);
@@ -6457,9 +6713,11 @@ function alternarVisibilidadeSenha() {
   if (input.type === 'password') {
     input.type = 'text';
     icone.classList.add('senha-aberta');
+    icone.setAttribute('aria-label', 'Ocultar senha');
   } else {
     input.type = 'password';
     icone.classList.remove('senha-aberta');
+    icone.setAttribute('aria-label', 'Mostrar senha');
   }
 }
 
@@ -6500,24 +6758,19 @@ document.getElementById('form-login-admin').addEventListener('submit', (e) => {
 
 document.getElementById('botao-ajuda-login').addEventListener('click', () => {
   const modalSala = document.getElementById('modal-login-sala');
-
-  modalSala.classList.remove('aberto');
-
-  setTimeout(() => {
+  recolherModal(modalSala, () => {
     abrirModalManual('login', () => {
       modalSala.classList.add('aberto');
     });
-  }, 300);
+  });
 });
 
 document.getElementById('botao-ajuda-login-admin').addEventListener('click', evento => {
-  modalLogin.classList.remove('aberto');
-
-  setTimeout(() => {
+  recolherModal(modalLogin, () => {
     abrirModalManual('login', () => {
       if (!sessao && btnAdd.classList.contains('active')) abrirModalLogin(evento);
     });
-  }, 300);
+  });
 });
 
 ['campo-usuario-login', 'campo-senha-login'].forEach(id => {
@@ -6582,6 +6835,8 @@ function alternarCamadaDesfoque(abrir) {
    ══════════════════════════════════════════════════════════ */
 
 function limparConteudo() {
+  window._formState?.desmontar?.();
+  window._formState = null;
   conteudoTipo.innerHTML = '';
   const ov = document.getElementById('overlay-fundo-calendario');
   if (ov) ov.remove();
@@ -6701,14 +6956,13 @@ function mostrarAutorNoCard(linha, nome, prefixo) {
   const autor = document.createElement('span');
   autor.className = 'nome-autor';
   autor.textContent = nomeComFuncao(nome || 'Desc.', prefixo);
-  autor.title = autor.textContent;
+  autor.dataset.dicaCorte = '';
   linha.replaceChildren(autor);
 }
 
 function definirTituloCard(card, texto) {
   const botao = card.querySelector('.card-titulo');
   botao.textContent = texto;
-  botao.title = texto;
   const pontos = observarAnimacoesCard(card);
   const conteudo = card.querySelectorAll('.card-detalhes, .lista-anexos-card');
   const sincronizar = () => {
@@ -6775,7 +7029,7 @@ function criarCardAtividadeProxima(item) {
           return `
             <button class="card-arquivo-anexo" type="button" data-path="${p}">
               <div class="icone-arquivo-anexo">${ext}</div>
-              <div class="nome-arquivo-anexo" title="${nomeArquivo}">${nomeArquivo}</div>
+              <div class="nome-arquivo-anexo" data-dica-corte>${nomeArquivo}</div>
               <div class="tamanho-arquivo-anexo">Anexo</div>
             </button>`;
         }).join('')}
@@ -6794,10 +7048,10 @@ function criarCardAtividadeProxima(item) {
   `;
 
   mostrarAutorNoCard(card.querySelector('.card-prof'), item.professor, item.prefixo_autor);
-  window.areaAtividade.rotular(card,item);
   window.datasAtividade.rotular(card,item,true);
   window.tiposAtividade.rotular(card,item.tipo,!!periodoJiesc(item));
   definirTituloCard(card, item.descricao_titulo || 'sem título');
+  window.areaAtividade.rotular(card,item);
   card.querySelector('.card-titulo').addEventListener('click', function () {
     _alternarDetalhesCard(card);
   });
@@ -7167,6 +7421,12 @@ function fecharPainelDia() {
   document.querySelectorAll('.card-atividade.aberto').forEach(c => c.classList.remove('aberto'));
 }
 
+function recolherDiaAntesDeNavegar() {
+  if (!abaTarefas?.isConnected) return;
+  if (!abaTarefas.classList.contains('oculto')) fecharPainelDia();
+  return aguardarMovimentoModal(abaTarefas);
+}
+
 function selecionarPrioridadeDia(prioridade, render = true) {
   prioridadeSelecionadaDia = prioridade;
   seletorLocal.classList.toggle('marcador-local-casa', prioridade === 'alta');
@@ -7205,7 +7465,7 @@ function criarCardAtividadeDia(item) {
           return `
             <button class="card-arquivo-anexo" type="button" data-path="${p}">
               <div class="icone-arquivo-anexo">${ext}</div>
-              <div class="nome-arquivo-anexo" title="${nomeArquivo}">${nomeArquivo}</div>
+              <div class="nome-arquivo-anexo" data-dica-corte>${nomeArquivo}</div>
               <div class="tamanho-arquivo-anexo">Anexo</div>
             </button>
           `;
@@ -7228,10 +7488,10 @@ function criarCardAtividadeDia(item) {
   `;
 
   mostrarAutorNoCard(card.querySelector('.card-prof'), item.professor, item.prefixo_autor);
-  window.areaAtividade.rotular(card,item);
   window.datasAtividade.rotular(card,item);
   window.tiposAtividade.rotular(card,item.tipo);
   definirTituloCard(card, item.descricao_titulo || 'Sem título');
+  window.areaAtividade.rotular(card,item);
   // Interceptação do editor (modos editar / apagar) — tem prioridade sobre tudo
   card.addEventListener('click', (e) => {
     _interceptarCliqueCalendarioEditor(e);
@@ -7319,7 +7579,6 @@ function cancelarLeituraAnexo() {
   leituraAnexo = null;
   btnBaixarViewer.disabled = true;
   btnBaixarViewer.onclick = null;
-  viewerFrame.replaceChildren();
 }
 function fecharVisualizador(peloHistorico = false) {
   if (!overlayViewer?.classList.contains('aberto')) return;
@@ -7328,8 +7587,7 @@ function fecharVisualizador(peloHistorico = false) {
     return;
   }
   cancelarLeituraAnexo();
-  overlayViewer.classList.remove('aberto');
-  overlayViewer.inert = true;
+  recolherModal(overlayViewer, () => viewerFrame.replaceChildren());
   document.body.style.overflow = '';
   focoAntesDoAnexo?.focus({preventScroll: true});
 }
@@ -7363,6 +7621,7 @@ function garantirEstruturaVisualizador() {
   document.body.appendChild(overlayViewer);
 
   btnBaixarViewer.setAttribute('aria-label', 'Baixar anexo');
+  btnBaixarViewer.dataset.dica = 'baixar';
   btnFecharViewer.setAttribute('aria-label', 'Fechar visualizador');
   btnFecharViewer.addEventListener('click', () => fecharVisualizador());
   overlayViewer.addEventListener('click', e => { if (e.target === overlayViewer) fecharVisualizador(); });
@@ -7527,7 +7786,6 @@ const guiaSala = (() => {
   async function trocarTituloSuavemente(titulo, texto) {
     const anterior = trocasTitulo.get(titulo);
     anterior?.animacao?.cancel();
-    anterior?.recorte?.cancel();
     const sincronizarScroll = () => {
       if(titulo.matches('.texto-detalhes')) titulo.closest('.card-atividade')?.classList.toggle('guia-detalhes-conceito', texto === 'orientações e detalhes.');
     };
@@ -7545,15 +7803,11 @@ const guiaSala = (() => {
     }
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
       palavra.textContent = texto;
+    window.paletaCard.atualizarTitulo(titulo);
     sincronizarScroll();
       return;
     }
-    const animarPalavra = (frames, opcoes) => {
-      troca.recorte?.cancel();
-      const recorte=titulo.querySelector(':scope > .janela-letras');
-      if(recorte) troca.recorte=recorte.animate(frames,opcoes);
-      return palavra.animate(frames,opcoes);
-    };
+    const animarPalavra = (frames, opcoes) => palavra.animate(frames,opcoes);
     troca.animacao = animarPalavra([
       {opacity:1,transform:'translateY(0)'},
       {opacity:0,transform:'translateY(-4px)'}
@@ -7561,6 +7815,7 @@ const guiaSala = (() => {
     await troca.animacao.finished.catch(() => {});
     if (trocasTitulo.get(titulo) !== troca) return;
     palavra.textContent = texto;
+    window.paletaCard.atualizarTitulo(titulo);
     sincronizarScroll();
     troca.animacao.cancel();
     troca.animacao = animarPalavra([
@@ -7568,7 +7823,7 @@ const guiaSala = (() => {
       {opacity:1,transform:'translateY(0)'}
     ],{duration:180,easing:'ease-out',fill:'both'});
     await troca.animacao.finished.catch(() => {});
-    if (trocasTitulo.get(titulo) === troca) { troca.animacao.cancel(); troca.recorte?.cancel(); }
+    if (trocasTitulo.get(titulo) === troca) troca.animacao.cancel();
   }
 
   function complementarDados() {
@@ -7688,8 +7943,8 @@ const guiaSala = (() => {
     if (!botao.classList.contains('active')) {
       moverParaBtn(botao);
       atualizarNomeAba(id);
-      resetarEditorCalendario();
-      resetarEditorMaterial();
+      fecharEditorCalendario();
+      fecharEditorMaterial();
       await renderAbaAtiva(id);
       atualizarModoBotaoAcao(sessao ? 'admin' : 'aluno', id);
     }
@@ -7709,7 +7964,7 @@ const guiaSala = (() => {
 
   function fecharDemonstracao() {
     if (atual?.manualGuia) {
-      _removerModalManual(atual.manualGuia);
+      recolherModal(atual.manualGuia, _removerModalManual);
       atual.manualGuia = null;
     }
     if (buscar('#painel-tarefas-dia:not(.oculto)')) fecharPainelDia();
@@ -7741,6 +7996,7 @@ const guiaSala = (() => {
 
   async function prepararMaterial(id, estado) {
     estado.driveExemploAtivo=id==='material-drive';
+    if (id === 'material-plataformas') window.plataformas.abrir();
     if (estado.driveExemploAtivo && !estado.driveExemplo) {
       estado.driveExemplo={id:'guia-drive',area:sortearCampoGuia(estado,'area'),professor:sortearCampoGuia(estado,'professor'),link:''};
     }
@@ -7860,7 +8116,7 @@ const guiaSala = (() => {
     { aba: 'btn-material', titulo: 'Drives e pastas', preparar: estado => prepararMaterial('material-drive', estado),
       texto: () => '<p>Já agora temos os drives acadêmicos disponibilizados pelos professores, ficando separados por área ou disciplina.</p>' },
     { aba: 'btn-material', titulo: 'Plataformas de acesso', preparar: estado => prepararMaterial('material-plataformas', estado),
-      texto: () => '<p>Aqui estão acessos como o <strong>Portal SESI Educação</strong> e o <strong>Portal do Estudante</strong>.</p><p>Ao selecionar uma plataforma, uma confirmação aparece antes de abrir o site.</p>' },
+      texto: () => '<p>aqui ficam os acessos da sala. quem administra pode usar o lápis para adicionar, editar ou apagar plataformas.</p><p>ao selecionar uma plataforma, uma confirmação aparece antes de abrir o site.</p>' },
     { aba: 'btn-config', titulo: 'Escolha o que aparece', alvos: ['.tema-container-exibicao'], botao: '#indicator',
       texto: () => '<p>Escolha quais prioridades aparecem no calendário e em Atividades próximas. Você pode manter uma ou as duas ativas.</p>' },
     { aba: 'btn-config', titulo: 'Do seu jeito', alvos: ['.tema-container-aparencia'],
@@ -8105,19 +8361,12 @@ const guiaSala = (() => {
       {duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:140,easing:'ease-in-out',fill:'both'}
     ));
     if (!entrar) estado.animacaoVisto?.cancel();
-    const css = getComputedStyle(c);
-    const inicio = {transform:css.transform,opacity:css.opacity};
-    estado.animacaoModal?.cancel();
-    const pequeno = {transform:`translate(${c.offsetWidth*.04}px, ${c.offsetHeight*.04}px) scale(.92)`,opacity:0};
-    const normal = {transform:'translate(0px, 0px) scale(1)',opacity:1};
-    const animacao = c.animate(entrar ? [pequeno,normal] : [inicio,pequeno], {
-      duration:matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : entrar ? 350 : 250,
-      easing:entrar ? 'cubic-bezier(.34,1.45,.64,1)' : 'cubic-bezier(.4,0,.2,1)',fill:'both'
-    });
-    estado.animacaoModal = animacao;
+    c.classList.toggle('oculto', !entrar);
+    const movimento = aguardarMovimentoModal(c);
+    estado.movimentoModal = movimento;
     if (entrar && etapas[estado.indice]?.final) {
-      animacao.finished.then(() => {
-        if (atual !== estado || estado.encerrando || estado.preparando || estado.animacaoModal !== animacao) return;
+      movimento.then(() => {
+        if (atual !== estado || estado.encerrando || estado.preparando || estado.movimentoModal !== movimento) return;
         estado.animacaoVisto?.cancel();
         const reduzir = matchMedia('(prefers-reduced-motion: reduce)').matches;
         estado.animacaoVisto = c.querySelector('.guia-proximo path').animate([
@@ -8125,7 +8374,7 @@ const guiaSala = (() => {
         ], {duration:reduzir ? 0 : 450,delay:reduzir ? 0 : 200,easing:'cubic-bezier(.4,0,.2,1)',fill:'both'});
       }).catch(() => {});
     }
-    return animacao.finished.catch(() => {});
+    return movimento;
   }
 
   function atualizarRecorte(estado) {
@@ -8404,6 +8653,7 @@ const guiaSala = (() => {
           for (const campo of ['tipo','area','professor']) item[campo]=sortearCampoGuia(estado,campo);
           card.classList.remove(tipoAnterior,areaAnterior);
           card.classList.add(normalizarTexto(item.tipo),normalizarTexto(item.area));
+          window.areaAtividade.rotular(card,item);
           const tag=card.querySelector('.tag-tipo');
           tag?.classList.remove(tipoAnterior);
           tag?.classList.add(normalizarTexto(item.tipo));
@@ -8412,7 +8662,6 @@ const guiaSala = (() => {
           const arquivo=card.querySelector('.card-arquivo-anexo');
           if (arquivo) {
             arquivo.dataset.path=item.arquivos[0];
-            arquivo.querySelector('.nome-arquivo-anexo').title=nomesAnexosGuia[formato];
             trocarTituloSuavemente(arquivo.querySelector('.icone-arquivo-anexo'),formato.toUpperCase());
           }
           const valores={'.card-materia':item.area,'.tag-tipo':proximas ? item.data.substring(0,5) : item.tipo,'.card-prof':'Prof. '+item.professor,'.nome-arquivo-anexo':nomesAnexosGuia[formato]};
@@ -8452,6 +8701,7 @@ const guiaSala = (() => {
         d.area=sortearCampoGuia(estado,'area');
         d.professor=sortearCampoGuia(estado,'professor');
         card.classList.add('drive-'+normalizarTexto(d.area));
+        window.paletaCard.aplicarBanner(card.querySelector('.area-drive'), normalizarTexto(d.area) === 'integrado' ? window.paletaCard.integrado : []);
         estado.rotulosGuia.forEach(r=>{r.original=r.texto=r.seletor==='.area-drive h2'?d.area:'Prof. '+d.professor;});
       }
       estado.timerRotulos=setTimeout(oscilar,conceito?1200:1800);
@@ -8478,7 +8728,6 @@ const guiaSala = (() => {
     voltar.setAttribute('aria-hidden', String(primeira));
     const proximo = estado.cartao.querySelector('.guia-proximo');
     proximo.setAttribute('aria-label', etapa.final ? 'Começar a usar o site' : 'Próxima etapa');
-    proximo.removeAttribute('title');
     proximo.hidden = Boolean(estado.indice === 2 && estado.conviteDia || etapa.notificacoes && !notificacoesAtivas());
     estado.cartao.querySelector('.guia-acoes').hidden = !etapa.notificacoes || notificacoesAtivas();
     const ativar = estado.cartao.querySelector('.guia-ativar');
@@ -8540,9 +8789,7 @@ const guiaSala = (() => {
     if (atual !== estado || estado.encerrando) return;
     restaurarConviteDia(estado);
     restaurarCliqueCalendario(estado);
-    estado.animacaoModal?.cancel();
     estado.animarEntrada = true;
-    estado.medidaAnterior = estado.cartao.getBoundingClientRect();
     estado.animacaoTamanho?.cancel();
     estado.cartao.style.visibility = 'hidden';
     estado.cartao.classList.add('guia-carregando');
@@ -8647,7 +8894,7 @@ const guiaSala = (() => {
     dialogo.setAttribute('role', 'region');
     dialogo.setAttribute('aria-label', 'Guia de primeiro acesso');
     dialogo.setAttribute('aria-describedby', 'guia-sala-texto');
-    dialogo.innerHTML = `<div class="guia-fundo"></div><section class="guia-cartao" style="visibility:hidden">
+    dialogo.innerHTML = `<div class="guia-fundo"></div><section class="guia-cartao oculto" style="visibility:hidden">
       <header class="guia-cabecalho">
         <button type="button" class="guia-pular fechar" aria-label="Pular guia"><svg class="icone-fechar" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
         <h2 class="guia-titulo" id="guia-sala-titulo" tabindex="-1"></h2>
@@ -8749,7 +8996,7 @@ const guiaSala = (() => {
       // Cores, brilho e opacidade não alteram o recorte do guia.
       // Acompanha somente animações que podem mover ou redimensionar o alvo.
       if (e.type.startsWith('transition') && !/^(transform|translate|scale|rotate|width|height|max-height|min-height|top|left|right|bottom|margin.*|padding.*|flex.*|grid.*)$/.test(e.propertyName)) return;
-      if (e.target.matches?.('.blob, .fundo-evento, .brilho-evento, .fundo-evento-letras, .brilho-drive-integrado') || e.target.closest?.('.fundo-evento, .brilho-evento, .brilho-drive-integrado')) return;
+      if (e.target.closest?.('.blob, .paleta-fundo, .paleta-efeitos')) return;
       if (e.type.startsWith('animation') && /paleta|blob|brilho|ponto|cor|gradiente/i.test(e.animationName)) return;
       if (estado.fontes.some(el => el === e.target || el.contains(e.target) || e.target.contains?.(el))) solicitarPosicao(estado);
     }, { capture: true, signal }));
@@ -8773,9 +9020,8 @@ const guiaSala = (() => {
     if (estado.frame) cancelAnimationFrame(estado.frame);
     estado.frame = 0;
     if (restaurar && getComputedStyle(estado.cartao).visibility !== 'hidden') await animarModalGuia(estado, false);
-    estado.animacaoModal?.cancel();
     if (estado.manualGuia) {
-      _removerModalManual(estado.manualGuia);
+      recolherModal(estado.manualGuia, _removerModalManual);
       estado.manualGuia = null;
     }
     todosDados = todosDados.filter(item => item.id !== estado.atividadeGuia?.id);
@@ -8830,112 +9076,12 @@ const guiaSala = (() => {
 /* FIM — Guia de primeiro acesso por sala. */
 
 
-// Mantém o mesmo fundo da plataforma nos cards de EVENTO, inclusive nas prévias.
-(() => {
-  const atualizar = () => {
-    document.querySelectorAll('.card-atividade.integrado, .card-atividade:has(> .fundo-evento)').forEach(card => {
-      const fundo = card.querySelector(':scope > .fundo-evento');
-      if (!card.classList.contains('integrado')) {
-        if (!fundo || card.dataset.saidaIntegrado) return;
-        card.dataset.saidaIntegrado='1';
-        card.classList.add('integrado-saindo');
-        const camadas=[fundo,card.querySelector(':scope > .brilho-evento')].filter(Boolean);
-        const animacoes=camadas.map(el=>el.animate([{opacity:getComputedStyle(el).opacity},{opacity:0}],{duration:300,easing:'ease',fill:'forwards'}));
-        Promise.all(animacoes.map(a=>a.finished.catch(()=>{}))).then(()=>{
-          if(!card.classList.contains('integrado'))camadas.forEach(el=>el.remove());
-          animacoes.forEach(a=>a.cancel());
-          card.classList.remove('integrado-saindo');delete card.dataset.saidaIntegrado;
-        });
-        return;
-      }
-      if (fundo) return;
-      const camada = document.createElement('div');
-      camada.className = 'fundo-evento';
-      camada.setAttribute('aria-hidden','true');
-      camada.innerHTML = '<div class="blob-itin"></div><div class="blob-hum"></div><div class="blob-nat"></div>';
-      const brilho = camada.cloneNode(true);
-      brilho.className = 'brilho-evento';
-      card.prepend(brilho, camada);
-    });
-  };
-  const observer = new MutationObserver(atualizar);
-  observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class']});
-  atualizar();
-})();
-
-// Recorte real: as letras revelam o fundo animado que passa atrás do título.
-(() => {
-  const vistos=new WeakSet();
-  const mascaras=new WeakMap();
-  function desenhar(el) {
-    if (!el.closest('.integrado')) {
-      if (el.classList.contains('evento-recorte')) {
-        el.classList.remove('evento-recorte');
-        el.querySelector(':scope > .janela-letras')?.remove();
-      }
-      return;
-    }
-    const w=el.clientWidth,h=el.clientHeight;if(!w||!h)return;
-    const estilo=getComputedStyle(el),dpr=devicePixelRatio||1;
-    const chave=[w,h,dpr,el.textContent.trim(),estilo.fontStyle,estilo.fontWeight,estilo.fontSize,estilo.fontFamily,estilo.paddingLeft,estilo.paddingRight].join('|');
-    if(mascaras.get(el)!==chave) {
-    const canvas=document.createElement('canvas');
-    canvas.width=Math.ceil(w*dpr);canvas.height=Math.ceil(h*dpr);
-    const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);ctx.fillStyle='#fff';
-    ctx.globalCompositeOperation='source-over';
-    ctx.font=`${estilo.fontStyle} ${estilo.fontWeight} ${estilo.fontSize} ${estilo.fontFamily}`;
-    const espaco=w-parseFloat(estilo.paddingLeft)-parseFloat(estilo.paddingRight);
-    // Medir e desenhar a frase inteira preserva as ligaduras da Vexa.
-    const medir=texto=>ctx.measureText(texto).width;
-    let texto=el.textContent.trim();
-    if(medir(texto)>espaco){
-      const letras=Array.from(texto);
-      while(letras.length && medir(letras.join('')+'…')>espaco) letras.pop();
-      texto=letras.join('')+'…';
-    }
-    ctx.textAlign='center';
-    ctx.textBaseline='middle';
-    ctx.fillText(texto,w/2,h/2);
-    el.style.setProperty('--mascara-evento',`url("${canvas.toDataURL()}")`);
-    mascaras.set(el,chave);
-    }
-    if(!el.classList.contains('evento-recorte'))el.classList.add('evento-recorte');
-    let janela=el.querySelector(':scope > .janela-letras');
-    if(!janela){
-      janela=document.createElement('span');janela.className='janela-letras';janela.setAttribute('aria-hidden','true');
-      janela.innerHTML='<span class="fundo-letras"><span class="blob-itin"></span><span class="blob-hum"></span><span class="blob-nat"></span></span>';
-      el.append(janela);
-    }
-    const palavra=el.querySelector('.guia-palavra-titulo');
-    const animacao=palavra?.getAnimations().find(a=>a.playState==='running');
-    if(animacao && !janela.getAnimations().some(a=>a.playState==='running')) {
-      const copia=janela.animate(animacao.effect.getKeyframes(),animacao.effect.getTiming());
-      copia.currentTime=animacao.currentTime;
-      copia.finished.then(()=>copia.cancel()).catch(()=>{});
-    }
-    const card=el.closest('.card-atividade'),fundo=janela.firstElementChild;
-    fundo.style.width=card.clientWidth+'px';fundo.style.height=card.clientHeight+'px';
-    fundo.style.left=-el.offsetLeft+'px';fundo.style.top=-el.offsetTop+'px';
-    requestAnimationFrame(()=>{
-      const origem=card.querySelector(':scope > .fundo-evento');
-      const tempos=new Map(origem?.getAnimations({subtree:true}).map(a=>[a.animationName,a.currentTime])||[]);
-      fundo.getAnimations({subtree:true}).forEach(a=>{if(tempos.has(a.animationName))a.currentTime=tempos.get(a.animationName);});
-    });
-  }
-  const resize=new ResizeObserver(entries=>entries.forEach(e=>{
-    if(e.target.matches('.card-atividade'))e.target.querySelectorAll('.card-titulo').forEach(desenhar);
-    else desenhar(e.target);
-  }));
-  // A máscara animada só existe em Integrado. Cards comuns não precisam de
-  // observadores de tamanho e leituras da fonte a cada mudança na lista.
-  const atualizar=()=>document.querySelectorAll('.card-atividade.integrado .card-titulo').forEach(el=>{
-    if(vistos.has(el))return;vistos.add(el);resize.observe(el);resize.observe(el.closest('.card-atividade'));
-    new MutationObserver(()=>desenhar(el)).observe(el.closest('.card-atividade'),{attributes:true,attributeFilter:['class']});
-    new MutationObserver(()=>desenhar(el)).observe(el,{childList:true,characterData:true,subtree:true});
-    desenhar(el);document.fonts.ready.then(()=>desenhar(el));
-  });
-  new MutationObserver(atualizar).observe(document.body,{childList:true,subtree:true});atualizar();
-})();
+// Área e data saem e entram no mesmo quadro, na proporção das setas da data.
+function temposDeslizador(el) {
+  const total = Number(getComputedStyle(el).getPropertyValue('--tempo-deslizador-ms'));
+  const saida = Math.round(total * 120 / 340);
+  return {total, saida, entrada:total - saida};
+}
 
 const trocasPalavrasEditor=new WeakMap();
 function trocarPalavraEditor(el,texto,indice,animar=true) {
@@ -8944,49 +9090,17 @@ function trocarPalavraEditor(el,texto,indice,animar=true) {
  if(!animar)return;
  if(!anterior||anterior.indice===indice||matchMedia('(prefers-reduced-motion: reduce)').matches){el.value=texto;return;}
  const sentido=indice>anterior.indice?1:-1;
- estado.animacao=el.animate([{opacity:1,translate:'0px'},{opacity:0,translate:sentido*12+'px'}],{duration:110,easing:'ease-in',fill:'forwards'});
+ const limpeza=el.closest('#formu.limpando');
+ const {saida,entrada}=limpeza ? temposDeslizador(el) : {saida:110,entrada:170};
+ estado.animacao=el.animate([{opacity:1,translate:'0px'},{opacity:0,translate:sentido*12+'px'}],{duration:saida,easing:'ease-in',fill:'forwards'});
  estado.animacao.finished.then(()=>{
  if(trocasPalavrasEditor.get(el)!==estado)return;
+ const inicio=estado.animacao.startTime;
  el.value=texto;estado.animacao.cancel();
- estado.animacao=el.animate([{opacity:0,translate:-sentido*12+'px'},{opacity:1,translate:'0px'}],{duration:170,easing:'ease-out'});
+ estado.animacao=el.animate([{opacity:0,translate:-sentido*12+'px'},{opacity:1,translate:'0px'}],{duration:entrada,easing:'ease-out'});
+ if(limpeza && inicio!=null) estado.animacao.startTime=inicio+saida;
  }).catch(()=>{});
 }
-(() => {
- const atualizar=()=>{
-  document.querySelectorAll('.aula-span.aula-integrado').forEach(el=>{
-   if(el.dataset.textoBrilho!==el.textContent)el.dataset.textoBrilho=el.textContent;
-  });
-  document.querySelectorAll('.card-drive:not(.drive-integrado) > .brilho-drive-integrado').forEach(el=>{
-   const card=el.parentElement,area=card.querySelector(':scope > .area-drive');
-   if(area){
-    const camada=area.cloneNode(true);camada.className='fundo-drive-saindo';camada.querySelectorAll('h2').forEach(h=>h.remove());
-    camada.style.height=area.offsetHeight+'px';card.classList.add('drive-integrado-saindo');card.prepend(camada);
-    const fade=camada.animate([{opacity:1},{opacity:0}],{duration:300,easing:'ease',fill:'forwards'});
-    fade.finished.then(()=>{camada.remove();card.classList.remove('drive-integrado-saindo');}).catch(()=>{});
-   }
-   el.remove();
-  });
-  document.querySelectorAll('.card-drive:not(.drive-integrado) > .area-drive > .blob-itin, .card-drive:not(.drive-integrado) > .area-drive > .blob-hum, .card-drive:not(.drive-integrado) > .area-drive > .blob-nat').forEach(el=>el.remove());
-  document.querySelectorAll('.card-drive.drive-integrado > .area-drive:not(.brilho-drive-integrado)').forEach(area=>{
-   if(!area.querySelector('.blob-itin'))for(const nome of ['itin','hum','nat']) {const blob=document.createElement('div');blob.className='blob-'+nome;blob.setAttribute('aria-hidden','true');area.appendChild(blob);}
-   if(area.parentElement.querySelector('.brilho-drive-integrado'))return;
-   const brilho=area.cloneNode(true);brilho.className='brilho-drive-integrado';brilho.querySelectorAll('h2').forEach(el=>el.remove());brilho.setAttribute('aria-hidden','true');area.parentElement.prepend(brilho);
-   requestAnimationFrame(()=>{
-    const tempos=new Map(area.getAnimations({subtree:true}).map(a=>[a.animationName,a.currentTime]));
-    brilho.getAnimations({subtree:true}).forEach(a=>{if(tempos.has(a.animationName))a.currentTime=tempos.get(a.animationName);});
-   });
-  });
-  const card=document.querySelector('#portal-1');
-  const banner=card?.querySelector(':scope > .baner-plataforma');
-  if(!banner||card.querySelector(':scope > .brilho-portal'))return;
-  const brilho=banner.cloneNode(true);brilho.classList.add('brilho-portal');brilho.querySelectorAll('h2').forEach(el=>el.remove());brilho.setAttribute('aria-hidden','true');card.prepend(brilho);
-  requestAnimationFrame(()=>{
-   const tempos=new Map(banner.getAnimations({subtree:true}).map(a=>[a.animationName,a.currentTime]));
-   brilho.getAnimations({subtree:true}).forEach(a=>{if(tempos.has(a.animationName))a.currentTime=tempos.get(a.animationName);});
-  });
- };
- new MutationObserver(atualizar).observe(document.body,{childList:true,characterData:true,subtree:true});atualizar();
-})();
 /* Representantes alternam ajuda/editor no mesmo contexto. */
 (() => {
  const botao=document.getElementById('botao-acao-topo');if(!botao)return;
@@ -8996,7 +9110,7 @@ function trocarPalavraEditor(el,texto,indice,animar=true) {
   const aba=document.querySelector('.nav-btn.active')?.id;
   if(aba==='btn-calendario')return aba;
   if(aba==='btn-material'){
-   const aberto=document.querySelector('#material-horario.material-aberto, #material-drive.material-aberto');
+   const aberto=document.querySelector('#material-horario.material-aberto, #material-drive.material-aberto, #material-plataformas.material-aberto');
    return aberto ? aberto.id : null;
   }
   return null;
@@ -9005,6 +9119,7 @@ function trocarPalavraEditor(el,texto,indice,animar=true) {
   const chave=contexto();if(!chave||!preferencias.has(chave))return;
   const modo=preferencias.get(chave);
   botao.classList.toggle('funcao-editor',modo==='editor');botao.classList.toggle('funcao-manual',modo==='manual');
+  rotularAcaoTopo();
  };
  const atualizar=atualizarModoBotaoAcao;
  atualizarModoBotaoAcao=function(...args){atualizar(...args);aplicar();};
@@ -9114,10 +9229,10 @@ function vincularTiposManualExtra(root,fechar) {
    numero.animate([{opacity:1,translate:'0px'},{opacity:0,translate:'0 -4px'}],{duration:100,easing:'ease-in'});
    const versao=++versaoFiltroTipoManual;
    setTimeout(()=>{if(versao!==versaoFiltroTipoManual||!item.isConnected)return;numero.textContent=String(total);numero.animate([{opacity:0,translate:'0 4px'},{opacity:1,translate:'0px'}],{duration:160,easing:'ease-out'});},100);
-   setTimeout(()=>{
+   setTimeout(async()=>{
     if(versao!==versaoFiltroTipoManual||!item.isConnected)return;
-    fechar();
-    setTimeout(()=>aplicarFiltroTipoManual(tipo),250);
+    await fechar();
+    if(versao===versaoFiltroTipoManual)aplicarFiltroTipoManual(tipo);
    },1460);
   };
   item.addEventListener('click',acionar);
@@ -9156,5 +9271,5 @@ document.addEventListener('click',event=>{
  const modal=_overlayAcessarPlataforma.querySelector('.modal-confirmacao-acessar');
  modal.classList.add('confirmacao-link-atividade');
  const cabecalho=modal.querySelector('.texto-acessar-confirmacao > h2');
- cabecalho.textContent=titulo;cabecalho.title=titulo;
+ cabecalho.textContent=titulo;
 },true);

@@ -39,11 +39,11 @@
     const prof = document.createElement('span'), periodo=document.createElement('span');
     prof.className='dt-prof';
     prof.textContent=nome;
-    prof.title=nome;
+    prof.dataset.dicaCorte='';
     periodo.className='dt-periodo';
     periodo.textContent=rotulo;
-    periodo.title=item.data+' a '+br(deISO(item.data_fim));
-    periodo.setAttribute('aria-label','De '+periodo.title);
+    periodo.dataset.dica=item.data+' a '+br(deISO(item.data_fim));
+    periodo.setAttribute('aria-label','De '+periodo.dataset.dica);
     linha.replaceChildren(prof,periodo);
     if (proxima) card.querySelector('.tag-tipo').textContent=item.tipo||'Outros';
   }
@@ -51,9 +51,9 @@
   function datasAtuais() {
     return [dataCivilJiesc(dataFormularioJiesc()),deISO(id('data-fim')?.value)];
   }
-  function validar(form) {
-    const [a,b]=datasAtuais();
-    return form.elements.data_fim.value ? periodoValido(a,b) : dataPermitida(a);
+  function validar(dados) {
+    const inicio=dataCivilJiesc(dataFormularioJiesc(dados));
+    return dados.data_fim ? periodoValido(inicio,deISO(dados.data_fim)) : dataPermitida(inicio);
   }
 
   function animacaoHoje(el){
@@ -111,6 +111,42 @@
     if(!atual)nova.onfinish=()=>grade.classList.remove('dt-recolhendo-hoje');
   }
 
+  // As setas e a limpeza usam a mesma saída e entrada horizontal dos números.
+  function animarTrocaData(anterior, destinos, sentido, tempos = {saida:120, entrada:220}) {
+    const deslocamento = -sentido * 12;
+    anterior.setAttribute('aria-hidden', 'true');
+    anterior.tabIndex = -1;
+    const saida = anterior.animate([
+      {opacity:1, translate:'0px'}, {opacity:0, translate:deslocamento + 'px'}
+    ], {duration:tempos.saida, easing:'ease-in', fill:'both'});
+    const remover = () => anterior.remove();
+    saida.finished.then(remover, remover);
+    const entradas = Array.from(destinos, el => el.animate([
+      {opacity:0, translate:-deslocamento + 'px'}, {opacity:1, translate:'0px'}
+    ], {delay:tempos.saida, duration:tempos.entrada, easing:'ease-out', fill:'backwards'}));
+    return [saida, ...entradas];
+  }
+
+  function animarNumeros(campos, anteriores, sentido, tempos) {
+    const animacoes = [];
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return animacoes;
+    campos.forEach((campo, i) => {
+      if (campo.value === anteriores[i]) return;
+      campo.getAnimations().forEach(a => a.cancel());
+      const slot = campo.parentElement;
+      slot.querySelectorAll('.numero-data-anterior').forEach(el => el.remove());
+      const copia = campo.cloneNode();
+      copia.removeAttribute('id');
+      copia.removeAttribute('name');
+      copia.className = 'numero-data-anterior';
+      copia.value = anteriores[i];
+      copia.readOnly = true;
+      slot.append(copia);
+      animacoes.push(...animarTrocaData(copia, [campo], sentido, tempos));
+    });
+    return animacoes;
+  }
+
   function instalar(item) {
     const form=id('formu'), campo=form?.querySelector('.campo-data');
     if (!campo || campo.querySelector('.dt-abrir')) return;
@@ -142,14 +178,14 @@
       abrir.classList.toggle('ativo',periodo);
       resumo.hidden=!periodo;
       for (const campo of campos) campo.tabIndex=periodo?-1:0;
-      abrir.title=periodo?'Editar período':'Escolher data única ou múltipla';
-      abrir.setAttribute('aria-label',abrir.title);
+      abrir.dataset.dica=periodo?'editar período':'escolher data';
+      abrir.setAttribute('aria-label',periodo?'Editar período':'Escolher data única ou múltipla');
       if (periodo) {
         const curto=dataCurta(a,b);
         resumo.querySelector('.dt-rotulo').textContent=curto;
         resumo.querySelector('.dt-dias').textContent=dias(a,b)+' dias';
         resumo.classList.toggle('dt-meses',mes(a)!==mes(b));
-        resumo.title=br(a)+' a '+br(b);
+        resumo.dataset.dica=br(a)+' a '+br(b);
         resumo.setAttribute('aria-label','Editar período de '+br(a)+' a '+br(b)+', '+dias(a,b)+' dias');
       }
       for(const seta of input.querySelectorAll('.seta-data')){
@@ -193,6 +229,28 @@
     else if (campos.every(c=>!c.value)) salvar(hoje(),null);
     // As setas de navegação são acrescentadas pelo módulo de menções após a montagem.
     requestAnimationFrame(() => { if (campo.isConnected) desenhar(); });
+    // Preserve inclusive datas incompletas enquanto o usuário alterna entre atividades.
+    return (dados, tempos) => {
+      const transicao = tempos && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const anteriores = transicao && campos.map(el => el.value);
+      const periodo = transicao && !resumo.hidden ? resumo.cloneNode(true) : null;
+      const sentido = transicao && dataCivilJiesc(dataFormularioJiesc(dados)) < datasAtuais()[0] ? -1 : 1;
+      fim.value=dados.data_fim;
+      input.querySelectorAll('.numero-data-anterior').forEach(el=>el.remove());
+      for (const el of campos) {
+        el.getAnimations().forEach(animacao=>animacao.cancel());
+        el.value=dados[el.id];
+      }
+      input.querySelectorAll('.separador').forEach(el=>el.classList.toggle('sem-data',!campos.some(c=>c.value)));
+      desenhar();
+      if (!transicao) return [];
+      if (periodo) {
+        // O período inteiro dá lugar à data única, sem deslocar os botões.
+        input.append(periodo);
+        return animarTrocaData(periodo, input.querySelectorAll('.numero-data-slot, .separador'), sentido, tempos);
+      }
+      return animarNumeros(campos, anteriores, sentido, tempos);
+    };
   }
 
   // A área extra e a data usam o mesmo painel e o mesmo ciclo de foco e animação.
@@ -221,9 +279,7 @@
         const foco=origem.isConnected&&!origem.hidden?origem:origem.closest('li')?.querySelector('.dt-abrir');
         foco?.focus({preventScroll:true});
       };
-      const saida=dlg.getAnimations().filter(a=>a.transitionProperty==='transform'||a.transitionProperty==='opacity');
-      if(!saida.length)retirar();
-      else Promise.allSettled(saida.map(a=>a.finished)).then(retirar);
+      aguardarMovimentoModal(dlg).then(retirar);
     }
     dlg.querySelector('.dt-fechar').addEventListener('click',()=>fechar());
     dlg.addEventListener('cancel',e=>{e.preventDefault();fechar()});
@@ -680,5 +736,5 @@
     });
   }
   window.criarPainelAtividade=criarPainelAtividade;
-  window.datasAtividade={instalar,validar,rotular,anoPermitido,avisoAno,trocarDias,recolherHoje};
+  window.datasAtividade={instalar,validar,rotular,anoPermitido,avisoAno,trocarDias,recolherHoje,animarNumeros};
 })();

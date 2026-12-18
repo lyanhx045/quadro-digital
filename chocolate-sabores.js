@@ -39,7 +39,7 @@
     <div class="ch-nome-campo user-t"><input class="ch-nome" id="ch-sabores-nome" type="text" placeholder=" " aria-label="Seu amigo chocolate" autocomplete="off" spellcheck="false" aria-describedby="ch-sabor-resultado"><label for="ch-sabores-nome">seu amigo chocolate</label><div class="ch-nome-visor" aria-hidden="true"></div></div>
     <p id="ch-sabor-resultado" class="ch-sabor-resultado" role="status" aria-live="polite">Gosto de chocolate...</p>
    </div></div>`;
-  const input=overlay.querySelector('input'),visor=overlay.querySelector('.ch-nome-visor'),saida=overlay.querySelector('.ch-sabor-resultado'),painel=overlay.firstElementChild,botao=overlay.querySelector('.fechar');
+  const input=overlay.querySelector('input'),visor=overlay.querySelector('.ch-nome-visor'),saida=overlay.querySelector('.ch-sabor-resultado'),botao=overlay.querySelector('.fechar');
   let sugestao=null,fechado=false,ultimoEstado='';
   const nomes=entradas.map(item=>({...item,chave:normalizar(item.nome)}));
   // Mantém o cursor no mesmo nó para o piscar não reiniciar a cada atualização.
@@ -91,11 +91,10 @@
   const selecionar=()=>{if(document.activeElement===input)atualizar();};
   function fechar(restaurar=true){
    if(fechado)return;fechado=true;
-   overlay.classList.remove('aberto');painel.classList.add('saindo');
+   recolherModal(overlay,()=>overlay.remove());
    tamanho.disconnect();
    document.removeEventListener('selectionchange',selecionar);
    if(atual?.overlay===overlay)atual=null;
-   setTimeout(()=>overlay.remove(),300);
    if(restaurar&&origem.isConnected)origem.focus({preventScroll:true});
   }
   input.addEventListener('input',atualizar);input.addEventListener('focus',atualizar);input.addEventListener('blur',completar);

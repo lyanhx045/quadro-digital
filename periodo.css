@@ -1,15 +1,11 @@
 :root { --cor-extra: var(--tom-cinza-claro); }
 .card-atividade.extra { --cor-area: var(--cor-extra); }
+/* a área extra só troca as cores. trilha, borda e nome seguem a animação do integrado. */
 .area-extra[data-cores-extra] { --faixa-area-animada: var(--faixa-extra); }
-.area-extra[data-cores-extra] :is(#deslizador-trilha, #seletor-disciplina-trilha),
-.area-extra[data-cores-extra] :is(#deslizador-trilha, #seletor-disciplina-trilha)::after,
-.area-extra[data-cores-extra] :is(#texto-materia, #texto-disciplina) {
-  background-size: 100% 100% !important;
-}
-.card-atividade.extra[data-cores-extra]:not(.hw-mistura,.mc-card,.ch-card) {
+.card-atividade.extra[data-cores-extra]:not([data-paleta],.hw-mistura,.mc-card,.ch-card) {
   background-image: var(--faixa-extra);
 }
-.card-atividade.extra[data-cores-extra]:not(.hw-mistura,.mc-card,.ch-card) .card-titulo {
+.card-atividade.extra[data-cores-extra]:not([data-paleta],.hw-mistura,.mc-card,.ch-card) .card-titulo {
   background-image: var(--faixa-extra), none;
   -webkit-background-clip: text, padding-box;
   background-clip: text, padding-box;
@@ -88,7 +84,6 @@
     -1.5px 2px 2px rgba(var(--cor-relevo-claro), .25);
 }
 .area-evento .editor-nome-area[data-trecho]::before { text-shadow:none; filter:drop-shadow(0 0 2px rgba(var(--cor-letra), .15)); }
-.area-extra[data-cores-extra] .editor-nome-area[data-trecho]::before { background-size:100% 100%; }
 #painel-area .editor-nome-area[data-trecho] #texto-materia {
   grid-area:1 / 1;
   width:0;
@@ -168,10 +163,6 @@
   touch-action: manipulation;
 }
 #container-chave-prioridade input:checked { pointer-events: none; }
-#container-chave-prioridade:has(:focus-visible) .trilha-fundo {
-  outline-offset: 3px;
-  outline: 2px solid rgb(var(--cor-principal-escuro));
-}
 
 /* O campo mantém a altura e os dois controles de avanço do formulário. */
 .campo-data, :is(#dt-modal,#area-modal,#cor-modal,#tipo-modal) {
@@ -196,7 +187,6 @@
   touch-action: manipulation;
 }
 .campo-data .dt-abrir, .alternar-funcao.editor-cal-btn {
-  --cor-acao: var(--cor-principal-claro);
   flex: none;
   height: var(--altura-entrada-form);
   margin-right: var(--espaco-botao-form);
@@ -206,21 +196,26 @@
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
-:is(.dt-abrir,.alternar-funcao) svg {
+.dt-abrir svg {
   width: 57%;
   height: 57%;
-  stroke: #7e8b9a;
   stroke-width: 2.25;
-  filter: url(#cutout) drop-shadow(0 0 3px rgba(var(--cor-acao),.01));
+}
+:is(.dt-abrir,.alternar-funcao) svg {
+  stroke: rgb(var(--cor-letra-apagada));
+  filter: url(#cutout) drop-shadow(0 0 3px transparent);
   transition: all .4s;
 }
 .alternar-funcao.editor-cal-btn { position:relative; transition-duration:.6s; }
-.alternar-funcao svg:is(.icone-mais,.icone-menos) { stroke-width:3; transition-duration:.3s; }
+.alternar-funcao svg:is(.icone-mais,.icone-menos) { transition-duration:.3s; }
 :is(.dt-abrir,.alternar-funcao):is(:hover,.ativo) svg {
-  stroke: rgb(var(--cor-acao));
-  filter: url(#filtro-relevo-seta) drop-shadow(0 0 3px rgba(var(--cor-acao),var(--dt-brilho,.25)));
+  stroke: var(--cor-principal-media);
+  filter: url(#filtro-relevo-seta) drop-shadow(0 0 3px color-mix(in srgb, var(--cor-principal-media) var(--dt-brilho, 25%), transparent));
 }
-:is(.dt-abrir,.alternar-funcao).ativo { --dt-brilho: .5; }
+:is(.dt-abrir,.alternar-funcao).ativo {
+  --dt-brilho: 50%;
+  background: color-mix(in srgb, var(--cor-principal-media) 10%, transparent);
+}
 .campo-data .dt-resumo {
   position: absolute;
   inset: 0 14%;
@@ -235,8 +230,8 @@
 .campo-data .dt-dias {
   padding: 3px 6px;
   border-radius: 12px;
-  background: rgba(var(--cor-principal-claro),.12);
-  color: var(--dt-cor);
+  background: color-mix(in srgb, var(--cor-principal-media) 12%, transparent);
+  color: var(--cor-principal-media);
   font-size: 11px;
   text-shadow: none;
 }
@@ -268,13 +263,14 @@
 }
 :is(#dt-modal,#area-modal,#cor-modal,#tipo-modal):not([open]) { display:none; }
 :is(#dt-modal,#area-modal,#cor-modal,#tipo-modal)::backdrop {
-  background:transparent;
-  transition:background .3s, backdrop-filter .3s;
-}
-:is(#dt-modal,#area-modal,#cor-modal,#tipo-modal):not(.oculto)::backdrop {
   background:rgba(var(--cor-overlay-escuro),.15);
   -webkit-backdrop-filter:blur(5px) brightness(.95);
   backdrop-filter:blur(5px) brightness(.95);
+  opacity:0;
+  transition:opacity var(--transicao-modal);
+}
+:is(#dt-modal,#area-modal,#cor-modal,#tipo-modal):not(.oculto)::backdrop {
+  opacity:1;
 }
 :is(#dt-modal,#area-modal,#cor-modal,#tipo-modal) .dt-painel {
   display:flex;
@@ -429,10 +425,6 @@
   cursor:default;
   animation:none;
 }
-#dt-modal .dt-folha [role=button]:focus-visible {
-  outline:2px solid var(--dt-cor);
-  outline-offset:1px;
-}
 /* O contorno cresce no próprio centro, sem redimensionar o dia ou o texto. */
 .container-painel .grade-dias-mes li.ativo {
   animation:none !important;
@@ -549,7 +541,6 @@
   :is(#dt-modal,#area-modal,#cor-modal,#tipo-modal) .dt-aplicar:enabled:hover { transform:translateY(-1px); }
 }
 :is(#dt-modal,#area-modal,#cor-modal,#tipo-modal) .dt-aplicar:enabled:active { transform:scale(.96); }
-:is(#dt-modal,#area-modal,#cor-modal,#tipo-modal) button:focus-visible,.campo-data :is(.dt-abrir,.dt-resumo):focus-visible { outline:2px solid var(--dt-cor); outline-offset:1px; border-radius:24px; }
 @media(max-width:355px) {
   .campo-data .dt-resumo { font-size:12px; gap:4px; }
   .campo-data .dt-dias { padding:3px 4px; font-size:10px; }

@@ -238,8 +238,6 @@
 :is(#cor-modal,#area-modal,#tipo-modal) .cor-amostra input::placeholder { text-transform: none; font-size: min(13px,4.1cqi); }
 :is(#cor-modal,#area-modal,#tipo-modal) .cor-alvo[aria-pressed="true"] + input:not(:focus):not([aria-invalid]) { outline-color: color-mix(in srgb, var(--cor-escolhida) 75%, transparent); }
 :is(#cor-modal,#area-modal,#tipo-modal) .cor-amostra input[aria-invalid] { outline-color: rgb(var(--cor-prova)); }
-:is(#cor-modal,#area-modal,#tipo-modal) .cor-mapa:focus-visible { outline: 2px solid var(--dt-cor); outline-offset: 3px; }
-:is(#cor-modal,#area-modal,#tipo-modal) .cor-trilho:has(:focus-visible) #cor-matiz-trilha { outline: 2px solid var(--dt-cor); outline-offset: 6.75px; }
 :root:has(#cfg-esfera-6.cor-definida.tom-atual) :is(#cor-modal,#area-modal,#tipo-modal) .dt-aplicar:enabled {
   color: var(--mais-personalizado);
   text-shadow: none;

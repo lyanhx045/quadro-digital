@@ -24,15 +24,22 @@
     return cores.map(nome => seletorCor.hex(estilo.getPropertyValue(variavelArea(nome)).split(',').map(Number)));
   }
 
+  function canaisDaCor(cor) {
+    return seletorCor.canais(cor)?.join(',') || 'var(' + variavelTom(cor) + ')';
+  }
+
+  function canaisDaPaleta(valor) {
+    return lerCores(valor).filter(Boolean).map(canaisDaCor);
+  }
+
   function pintar(el, cores) {
     const [principal, ...outras] = cores.filter(Boolean);
-    if (principal) {
-      const canais = seletorCor.canais(principal);
-      el.style.setProperty('--cor-extra', canais ? canais.join(',') : 'var(' + variavelTom(principal) + ')');
-    } else el.style.removeProperty('--cor-extra');
+    if (principal) el.style.setProperty('--cor-extra', canaisDaCor(principal));
+    else el.style.removeProperty('--cor-extra');
     el.toggleAttribute('data-cores-extra', outras.length > 0);
     if (outras.length) el.style.setProperty('--faixa-extra', 'linear-gradient(90deg, rgb(var(--cor-extra)), ' + outras.join(', ') + ')');
     else el.style.removeProperty('--faixa-extra');
+    return outras.length ? ['rgb(var(--cor-extra))', ...outras] : [];
   }
 
   function valores(campo) {
@@ -326,11 +333,11 @@
       if (extra) {
         seletor.setAttribute('aria-haspopup', 'dialog');
         seletor.setAttribute('aria-description', 'Toque no sinal de mais ou pressione Enter para editar a área extra.');
-        seletor.title = 'Personalizar área extra';
+        seletor.dataset.dica = 'personalizar área extra';
       } else {
         seletor.removeAttribute('aria-haspopup');
         seletor.removeAttribute('aria-description');
-        seletor.removeAttribute('title');
+        delete seletor.dataset.dica;
       }
     }
     function abrirExtra() {
@@ -338,6 +345,7 @@
       escolherExtra(seletor, valores(campo), (nome, cor, base) => {
         trocarArea(nomes.indexOf(base || 'EXTRA'), cor);
         mostrar(nome);
+        campo.dispatchEvent(new Event('change', {bubbles:true}));
       });
     }
     configurarCor(item?.cor_area);
@@ -393,6 +401,7 @@
       if (e.key === 'Escape') {
         trocarArea(anterior.indice, anterior.cor);
         mostrar(anterior.nome);
+        campo.dispatchEvent(new Event('change', {bubbles:true}));
       }
       campo.blur();
     });
@@ -400,24 +409,37 @@
       completarPaleta = null;
       mostrar(campo.dataset.nomeArea);
     });
+    // Restaurar a paleta escolhida não deve disparar uma nova sugestão de cor.
+    return ({area, nome_area, cor_area}) => {
+      trocarArea(nomes.indexOf(area), cor_area);
+      mostrar(nome_area);
+    };
   }
 
   function rotular(card, item) {
-    pintar(card, item.cor_area ? lerCores(item.cor_area) : []);
+    const cores = pintar(card, item.cor_area ? lerCores(item.cor_area) : []);
+    window.paletaCard.aplicar(card, card.classList.contains('integrado') ? window.paletaCard.integrado : cores);
     if (!item.nome_area) return;
     const texto = document.createElement('span');
     texto.className = 'nome-area-personalizado';
-    texto.textContent = texto.title = maiusculas(item.nome_area);
+    texto.textContent = maiusculas(item.nome_area);
+    texto.dataset.dicaCorte = '';
     texto.style.setProperty('--letras-area', texto.textContent.length);
     card.querySelector('.card-materia')?.replaceChildren(texto);
   }
 
   function rotularMaterial(elemento, item) {
     const nome = maiusculas(item.nome_area || item.area || '—');
-    const titulo = elemento.querySelector('.area-drive h2');
-    if (titulo) titulo.textContent = titulo.title = nome;
-    else elemento.title = nome;
-    if (normalizarTexto(item.area) === 'extra') pintar(elemento, lerCores(item.cor_area));
+    const banner = elemento.querySelector('.area-drive, .baner-plataforma');
+    const titulo = banner?.querySelector('h2');
+    if (titulo) {
+      titulo.textContent = elemento.classList.contains('card-plataforma') ? maiusculas(item.nome) : nome;
+      titulo.dataset.dicaCorte = '';
+    }
+    else elemento.dataset.dica = nome;
+    const area = normalizarTexto(item.area);
+    const cores = pintar(elemento, area === 'extra' ? lerCores(item.cor_area) : []);
+    if (banner) window.paletaCard.aplicarBanner(banner, area === 'integrado' ? window.paletaCard.integrado : cores);
   }
 
   function lerCatalogo(codigos) {
@@ -426,5 +448,5 @@
       nomes.splice(0, nomes.length, ...codigos);
     }
   }
-  window.areaAtividade = {nomes, lerCatalogo, instalar, valores, usosPorTipo, rotular, rotularMaterial};
+  window.areaAtividade = {nomes, lerCatalogo, instalar, valores, usosPorTipo, rotular, rotularMaterial, canaisDaPaleta};
 })();

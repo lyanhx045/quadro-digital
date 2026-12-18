@@ -1,0 +1,81 @@
+#dica-quadro {
+  position: fixed;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(252px, 100vw - 24px);
+  /* A borda interna mantém os 0,9 px sem arredondar as dimensões da placa. */
+  --borda: .9px;
+  padding: calc(4.5px + var(--borda)) calc(9px + var(--borda));
+  border-radius: 9px;
+  background: rgb(var(--cor-branco-claro));
+  box-shadow:
+    inset 0 0 0 var(--borda) rgba(var(--cor-sombra-apagada), .06),
+    inset 0 .9px .9px rgba(var(--cor-inset-claro), .45),
+    1.8px 2.7px 6.3px rgba(var(--cor-sombra-apagada), .085);
+  font: 550 10.8px/1.25 Vexa, sans-serif;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: rgba(var(--cor-letra), .76);
+  user-select: none;
+  pointer-events: none;
+  border: 0;
+  inset: auto;
+  margin: 0;
+  transition: none;
+  max-height: calc(100dvh - 8px);
+  overflow: hidden;
+}
+
+#dica-quadro[data-ativo],
+#dica-quadro[data-relogio] {
+  color: var(--cor-principal-media);
+}
+
+/* o número e a bolinha compartilham os tons do tipo em exibição. */
+.grade-dias-mes > li.tem-tarefa[class*="dia-"] {
+  --tinta-dica: color-mix(in srgb, rgb(var(--rgb1)) 50%, rgb(var(--rgb2)));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #dica-quadro[data-relogio] { transition: color .5s ease; }
+}
+
+#dica-quadro[data-relogio] > span {
+  display: block;
+  width: 5em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+#dica-quadro > span {
+  color: inherit;
+  transition: none;
+}
+
+#dica-quadro[data-faixa] > span {
+  display: block;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+/* A placa é exibida fora do card. As variáveis são lidas no alvo ao mostrá-la. */
+.card-atividade :is(.card-prof, .nome-area-personalizado, .nome-arquivo-anexo) {
+  --tinta-dica: rgb(var(--cor-area));
+  --faixa-dica: var(--faixa-extra, none);
+}
+.card-atividade.integrado :is(.card-prof, .nome-area-personalizado, .nome-arquivo-anexo) {
+  --faixa-dica: var(--fundo-evento);
+}
+.card-atividade .tag-tipo { --tinta-dica: var(--cor); }
+#botao-sair-sala { --tinta-dica: rgb(var(--cor-saida)); }
+
+:root { --vermelho-dica: rgb(var(--cor-erro)); }
+:root:has(#cfg-tema-escuro:not(:empty), #halloween-tema-temporario:not(:empty)) {
+  --vermelho-dica: rgb(var(--tom-vermelho-claro));
+}
+:is(#botao-sair-adm, #editor-cal-btn-apagar, #editor-drv-btn-apagar,
+    .cor-alvo[data-desativar], [data-dica-erro]) {
+  --tinta-dica: var(--vermelho-dica);
+}

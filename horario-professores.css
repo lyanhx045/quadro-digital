@@ -1,7 +1,5 @@
 /* Apenas a estrutura adicional: os estilos visuais vêm dos componentes nativos. */
-#horario-professores-overlay {display:flex;align-items:center;justify-content:center;transition:opacity .3s;}
-#horario-professores-overlay.saindo {opacity:0;}
-#horario-professores-overlay .horario-professores {position:relative;left:auto;top:auto;transform:none;width:min(365px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;box-sizing:border-box;}
+#horario-professores-overlay .horario-professores {position:relative;left:auto;top:auto;width:min(365px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;box-sizing:border-box;}
 .hp-conteudo,.hp-lista {width:100%;}
 .hp-lista {list-style:none;margin:0;padding:0;position:relative;}
 .hp-lista .topo-modal-manual {width:100%;}
@@ -91,9 +89,9 @@
   will-change: transform, all;
  position:relative;top:auto;left:auto;right:auto;height:30px;}
 #horario-professores-overlay .hp-dias:has(.btn-dia:hover) h3 {
-  background: rgb(var(--cor-principal-escuro));
+  background: var(--cor-principal-media);
   text-shadow:  -1.5px 2px 2px rgba(var(--cor-relevo-material), 0.4),
-                0 0 12.5px rgba(var(--cor-principal-escuro), 0.6);
+                0 0 12.5px color-mix(in srgb, var(--cor-principal-media) 60%, transparent);
 }
 
 #horario-professores-overlay .hp-professores h3 {

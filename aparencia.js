@@ -103,7 +103,7 @@ window.corPersonalizada = (() => {
     const descricao = ordem + ' cor hexadecimal' + (i ? ' (opcional)' : '');
     const alvo = 'Ajustar ' + ordem.toLowerCase() + ' cor';
     return '<div class="cor-amostra">'+
-      '<button type="button" class="cor-alvo" aria-label="' + alvo + '" aria-controls="' + id + '" title="' + alvo + '"></button>'+
+      '<button type="button" class="cor-alvo" aria-label="' + alvo + '" aria-controls="' + id + '" data-dica="ajustar cor"></button>'+
       '<input id="' + id + '" type="text" aria-label="' + descricao + '" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="7" enterkeyhint="done"></div>';
   }
 
@@ -232,8 +232,9 @@ window.corPersonalizada = (() => {
       const remover = ativo === i && (i === 0 ? proximaCor() > 0 : Boolean(campos[i].value));
       if (alvo.hasAttribute('data-desativar') !== remover) {
         alvo.toggleAttribute('data-desativar', remover);
-        alvo.title = (remover ? 'Desativar ' : 'Ajustar ') + ordens[i].toLowerCase() + ' cor';
-        alvo.setAttribute('aria-label', alvo.title);
+        const acao = remover ? 'Desativar ' : 'Ajustar ';
+        alvo.setAttribute('aria-label', acao + ordens[i].toLowerCase() + ' cor');
+        alvo.dataset.dica = remover ? 'desativar cor' : 'ajustar cor';
       }
     }
     // Uma posição vazia da área só passa a fazer parte do degradê ao ser editada.
@@ -390,7 +391,7 @@ window.corPersonalizada = (() => {
       if (i > 0) {
         codigo.value = cores[i];
         codigo.placeholder = tema ? 'Automática' : 'Opcional';
-        codigo.title = tema ? 'Toque no × para voltar à cor automática' : 'Toque no × para desativar esta cor';
+        codigo.dataset.dica = 'ajustar cor';
       }
       codigo.addEventListener('focus', () => {
         selecionarCampo(i);
@@ -430,6 +431,7 @@ window.corPersonalizada = (() => {
     el.classList.toggle('cor-definida', Boolean(salvo));
     el.setAttribute('aria-haspopup','dialog');
     el.setAttribute('aria-label','Escolher cor personalizada');
+    el.dataset.dica = 'cor personalizada';
     el.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>';
     el.addEventListener('click', e => {
       e.stopPropagation();

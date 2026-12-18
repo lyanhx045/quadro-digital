@@ -7,7 +7,10 @@
   background: rgb(var(--cor-op));
   text-shadow: -1.5px 2px 2px rgba(var(--cor-op-claro),.5),0 0 5px rgba(var(--cor-op),.3);
 }
-#texto-selecao {
+#menu-interno:has(.tipo-anterior) #icone-seta-tipo {
+  transition: stroke .28s, filter .28s;
+}
+#texto-selecao, .tipo-anterior {
   max-width: calc(100% - 2 * (1rem + 2.7 * var(--valor-vh)));
   text-overflow: ellipsis;
   overflow: hidden;
@@ -128,7 +131,6 @@
   background: rgb(var(--cor-principal-claro));
 }
 #tipo-criar:active { transform:scale(.96); }
-#lista-opcoes :focus-visible { outline-offset:-2px; outline:2px solid rgb(var(--cor-principal-claro)); }
 
 /* A categoria mostra o tom escuro do tipo e a tag mostra o claro. */
 #tipo-modal .tipo-entrada {
